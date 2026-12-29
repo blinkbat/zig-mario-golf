@@ -1,0 +1,8 @@
+.zig-cache/
+zig-out/
+zig-out-dev/
+zig-pkg/
+shots/
+*.exe
+*.pdb
+save.dat
