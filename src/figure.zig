@@ -3,6 +3,7 @@ const rl = @import("raylib");
 const m = @import("mathx.zig");
 const gfx = @import("gfx.zig");
 const swing = @import("swing.zig");
+const gravity = @import("ball.zig").gravity;
 const cloth = @import("tailoring.zig");
 const drape = @import("drape.zig");
 const Ground = @import("ground.zig").Ground;
@@ -22,7 +23,6 @@ pub const Look = enum {
 };
 const night = hex(cloth.night);
 const pale = gfx.selfLit(0xebd088, 0.90);
-const plum = cloth.plum;
 const mustard = cloth.mustard;
 const brass = cloth.brass;
 const leather = cloth.leather;
@@ -374,6 +374,7 @@ pub const Speech = struct {
     withdraw: f32 = 0,
     jaw: f32 = 0,
     nod: f32 = 0,
+    planted_yaw: f32 = 0,
     pivot_angle: f32 = 0,
     step: f32 = 0,
     plume_turn: f32 = 0,
@@ -383,8 +384,12 @@ pub const Speech = struct {
     mantle_yaw: f32 = 0,
     mantle_speed: f32 = 0,
 
+    fn look(s: Speech) f32 {
+        return m.clamp(s.turn - s.pivot(), -1.27, 1.27);
+    }
+
     fn shoulders(s: Speech) f32 {
-        return m.lerp(s.pivot(), s.turn, 0.20);
+        return s.pivot() + 0.20 * s.look();
     }
 
     fn drape(s: *Speech, dt: f32) void {
@@ -419,19 +424,27 @@ pub const Speech = struct {
     pub fn face(s: *Speech, angle: f32, dt: f32) void {
         s.turn = m.lerp(s.turn, angle, m.ease(9, dt));
         s.plume_turn = m.lerp(s.plume_turn, s.turn, m.ease(8, dt));
-        if (s.step == 0) s.pivot_angle = angle - m.clamp(angle, -1.18, 1.18);
-        const turning = @abs(angle) > 1.18 and s.pivot_angle * angle > 0;
-        if (turning and s.bearing.perch > 0) {
+        if (s.step == 0) {
+            const reach = angle - s.planted_yaw;
+            const target = if (@abs(angle) < 0.56) 0 else if (@abs(reach) > 1.18) angle - std.math.copysign(@as(f32, 0.72), reach) else s.planted_yaw;
+            s.pivot_angle = m.clamp(target, s.planted_yaw - 1.8, s.planted_yaw + 1.8);
+        }
+        if (s.pivot_angle == s.planted_yaw) return;
+        if (s.bearing.perch > 0) {
             s.bearing.perch = @max(0, s.bearing.perch - dt * 6);
             return;
         }
-        s.step = m.clamp(s.step + dt * @as(f32, if (turning) 2.4 else -2.4), 0, 1);
+        s.step += 2.4 * dt;
+        if (s.step >= 1) {
+            s.planted_yaw = s.pivot_angle;
+            s.step = 0;
+        }
     }
 
     pub fn feel(s: *Speech, air: Air, dt: f32) void {
         var to = air.bearing();
         // With nobody to attend to, a heron stands on one leg.
-        to.perch = if (s.focus < 0.2 and s.step == 0 and s.pivot_angle == 0) 1 else 0;
+        to.perch = if (s.focus < 0.2 and s.step == 0 and s.planted_yaw == 0 and s.pivot_angle == 0) 1 else 0;
         to.shake = if (air == .amused and s.air != .amused) 1 else s.bearing.shake * @exp(-0.8 * dt);
         s.air = air;
         inline for (std.meta.fields(Air.Bearing)) |field| {
@@ -446,13 +459,14 @@ pub const Speech = struct {
     }
 
     fn pivot(s: Speech) f32 {
-        return s.pivot_angle * m.smoothstep(0, 1, s.step);
+        return m.lerp(s.planted_yaw, s.pivot_angle, m.smoothstep(0, 1, s.step));
     }
 
     fn footfall(s: Speech, side: f32) struct { yaw: f32, lift: f32 } {
-        const lead = s.pivot_angle * side > 0;
+        const stride = s.pivot_angle - s.planted_yaw;
+        const lead = stride * side > 0;
         const u = if (lead) m.smoothstep(0, 0.5, s.step) else m.smoothstep(0.5, 1, s.step);
-        return .{ .yaw = u * s.pivot_angle, .lift = 0.33 * u * (1 - u) * @min(1, @abs(s.pivot_angle)) };
+        return .{ .yaw = m.lerp(s.planted_yaw, s.pivot_angle, u), .lift = 0.33 * u * (1 - u) * @min(1, @abs(stride)) };
     }
 };
 
@@ -500,6 +514,29 @@ test "Odette plants one foot while the other turns, then steps back into place" 
             try std.testing.expect(if (target == 0) yaw == 0 else target * yaw > 0);
             try std.testing.expectApproxEqAbs(pose.turn, pose.plume_turn, 0.01);
         }
+    }
+}
+
+test "a widening glance turns the feet again before the neck has to twist" {
+    for ([_]f32{ -1, 1 }) |s| {
+        var pose = Speech{ .focus = 1 };
+        for ([_]f32{ 1.21, 2.88, -2.88, 0 }) |target| {
+            for (0..90) |_| {
+                const before = pose;
+                pose.face(target * s, 1.0 / 60.0);
+                pose.feel(.plain, 1.0 / 60.0);
+                const a = pose.footfall(-1);
+                const b = pose.footfall(1);
+                try std.testing.expect(a.lift == 0 or b.lift == 0);
+                try std.testing.expect(@abs(pose.look()) < std.math.pi / 2.0);
+                for ([_]f32{ -1, 1 }) |foot| {
+                    if (pose.footfall(foot).lift == 0 and before.footfall(foot).lift == 0)
+                        try std.testing.expectApproxEqAbs(before.footfall(foot).yaw, pose.footfall(foot).yaw, 1e-5);
+                }
+            }
+            try std.testing.expectApproxEqAbs(target * s, pose.pivot() + pose.look(), 0.01);
+        }
+        try std.testing.expectEqual(@as(f32, 0), pose.planted_yaw);
     }
 }
 
@@ -712,15 +749,7 @@ fn coat(r: *gfx.Renderer, f: Frame, hem: [4]f32) void {
     r.setHem(hem);
     f.solid(r, .coat, m.zero3, v3(1, 1, 1), rl.Color.white);
     r.setHem(.{ 0, 0, 0, 0 });
-    // Horn toggles with leather loops and a buckle worn down to the brass.
-    for ([_]f32{ 0.241, 0.332 }) |y| {
-        f.span(r, .tube, v3(-0.079, y, 0.165), v3(0.060, y, 0.183), 0.013, binding);
-        f.span(r, .taper, v3(0.044, y - 0.025, 0.189), v3(0.062, y + 0.024, 0.189), 0.015, brass);
-    }
-    f.solid(r, .block, v3(0.016, 0.161, 0.168), v3(0.047, 0.033, 0.009), brass);
-    f.solid(r, .block, v3(0.016, 0.161, 0.177), v3(0.034, 0.021, 0.005), leather);
-    f.span(r, .tube, v3(0.022, 0.161, 0.184), v3(0.061, 0.161, 0.182), 0.006, brass);
-    const pin = f.turned(v3(-0.079, 0.455, 0.228), -0.28, 0);
+    const pin = f.turned(v3(-0.079, 0.455, 0.234), -0.28, 0);
     pin.solid(r, .ball, m.zero3, v3(0.073, 0.073, 0.025), binding);
     pin.solid(r, .ring, v3(0, 0, 0.009), v3(0.065, 0.065, 0.045), hex(0xc58650));
     sprig(r, pin.turned(v3(0, 0, 0.025), 0, 0));
@@ -764,7 +793,6 @@ pub const Rig = struct {
     }
 
     pub fn mount(a: *const Rig) drape.Mount {
-        const pack = if (a.packFrame()) |p| packAt(p) else null;
         return .{
             .collar = a.torso.at(v3(-0.142, 0.49, -0.116)),
             .right = a.torso.x,
@@ -774,7 +802,7 @@ pub const Rig = struct {
             .elbow = a.elbows[0],
             .waist = a.torso.at(v3(0, -0.06, 0)),
             .bottom = a.base.o.y,
-            .bag = if (pack) |p| .{ p.at(Kit.base), p.at(Kit.lip) } else null,
+            .bag = if (a.packFrame()) |p| Kit.collider(packAt(p)) else null,
             .hem = a.hem,
             .wake = if (a.pose == .swing) a.pose.swing.s.flutter else 0,
         };
@@ -790,6 +818,7 @@ pub fn rig(f: Frame, pose: Pose) Rig {
     var look_yaw: f32 = 0;
     var nod: f32 = 0;
     var tilt: f32 = 0;
+    var cover: f32 = 0;
     var stroke: ?Swing.Stroke = null;
     var squint: f32 = 0;
     var held: ?Held = null;
@@ -922,16 +951,22 @@ pub fn rig(f: Frame, pose: Pose) Rig {
                 tilt = 0.155 * sigh;
                 mood = .low;
             } else {
-                // Stands there, then goes over backwards like a plank.
-                const u = m.clamp((t - 0.75) / 0.62, 0, 1);
-                const jolt = 0.07 * @sin(std.math.pi * m.clamp((t - 1.37) / 0.22, 0, 1));
-                const fall = u * u * (1 - jolt);
-                const heels = v3(0, 0, -Leg.heel);
-                const tipped = f.turned(heels, 0, -1.53 * fall);
-                body = tipped;
-                body.o = m.add(tipped.at(m.scale(heels, -1)), m.scale(f.y, 0.19 * fall));
-                for (&hands) |*hand| hand.* = m.mix(hand.*, v3(1.62 * hand.x, 0.98, -0.02), m.smoothstep(0.4, 1, u));
-                nod = 0.10 * (1 - u) + 0.42 * m.smoothstep(0.6, 1, u);
+                const sink = hold(t, 0.39, 0.99, 1.78, 2.66);
+                const weight = hold(t, 0.30, 0.91, 2.91, 3.95);
+                const glance = hold(t, 1.96, 2.50, 2.93, 3.54);
+                const breath = hold(t, 0.14, 0.51, 0.58, 1.00);
+                cover = hold(t, 0.53, 0.99, 1.79, 2.40);
+                hips.x -= 0.078 * weight;
+                hips.y += 0.012 * breath - 0.10 * sink - 0.024 * weight;
+                hips.z -= 0.017 * sink;
+                twist = -0.16 * sink + 0.18 * glance;
+                bow = 0.33 * sink - 0.057 * breath + 0.09 * weight;
+                nod = 0.11 - 0.19 * breath + 0.67 * hold(t, 0.59, 1.15, 1.83, 2.37) - 0.47 * glance + 0.20 * hold(t, 3.08, 3.46, 3.50, 4.20);
+                look_yaw = -0.16 * sink + 1.18 * glance;
+                tilt = -0.19 * sink + 0.089 * glance;
+                squint = 0.94 * hold(t, 0.48, 0.87, 1.85, 2.15);
+                hands[1] = m.mix(hands[1], v3(0.179, 0.744, 0.110), weight);
+                hem = .{ 0.087 * weight, -0.155 * sink, 0.085 * sink, 0.168 * sink };
                 mood = .low;
             }
         },
@@ -939,6 +974,7 @@ pub fn rig(f: Frame, pose: Pose) Rig {
     const torso = body.turned(hips, twist, bow);
     var head = body.turned(m.zero3, twist * 0.25 * (1 - @min(1, @abs(look_yaw))) + look_yaw, nod);
     head.o = hoodAt(body, torso, nod);
+    head = head.tilted(tilt);
     if (stroke) |shot| hands = .{ shot.palm(-1), shot.palm(1) };
     const arm = arm_segment * m.len(body.y);
     var elbows: [2]m.Vec3 = undefined;
@@ -947,15 +983,22 @@ pub fn rig(f: Frame, pose: Pose) Rig {
         const side: f32 = if (i == 0) -1 else 1;
         const shoulder = torso.at(shoulderAt(side));
         palms[i] = if ((pose == .stand or pose == .walk) and i == 1) torso.at(strap_grip) else body.at(hand);
+        if (cover > 0 and i == 0) {
+            const rub = hold(pose.holed.t, 1.06, 1.41, 1.48, 1.86);
+            const brow = head.at(v3(-0.068 + 0.047 * rub, 0.015 - 0.024 * rub, cloth.face_depth + 0.101));
+            const arc = m.scale(body.z, 0.51 * cover * (1 - cover));
+            palms[i] = m.add(m.mix(palms[i], brow, cover), arc);
+        }
         const down_hint = if (pose == .walk and i == 0) -0.9 + 0.5 * pose.walk.weight else -0.9;
-        const hint = m.add(m.scale(torso.x, side * 0.8), m.add(m.scale(body.y, down_hint), m.scale(torso.z, if (stroke != null) 0.4 else -0.6)));
+        const reach_back = if (stroke != null) 0.4 else if (i == 1) -0.6 + 0.19 * cover else -0.6;
+        const hint = m.add(m.scale(torso.x, side * 0.8), m.add(m.scale(body.y, down_hint), m.scale(torso.z, reach_back)));
         elbows[i] = m.elbow(shoulder, palms[i], arm, arm, m.norm(hint));
     }
     return .{
         .base = f,
         .body = body,
         .torso = torso,
-        .head = head.tilted(tilt),
+        .head = head,
         .pose = pose,
         .hips = hips,
         .legs = legs,
@@ -968,6 +1011,37 @@ pub fn rig(f: Frame, pose: Pose) Rig {
         .mood = mood,
         .squint = squint,
     };
+}
+
+fn bendAxis(start: m.Vec3, joint: m.Vec3, end: m.Vec3) m.Vec3 {
+    return m.norm(m.cross(m.sub(end, joint), m.sub(joint, start)));
+}
+
+test "sleeves keep the same fold on the outside of each elbow through the stroke" {
+    const base = Frame.standing(m.zero3, m.heading(1.2), 1);
+    for ([_]swing.Club{ .w1, .i5, .putter }) |club| {
+        var previous: [2]m.Vec3 = undefined;
+        const amount = Swing.windUp(club == .putter, 1);
+        for (0..361) |frame| {
+            const t = @as(f32, @floatFromInt(frame)) / 120;
+            const stroke = if (t < 1) Swing.back(amount * t) else Swing.through(amount, t - 1);
+            const a = rig(base, .{ .swing = .{ .s = stroke, .club = club } });
+            for (a.palms, a.elbows, [_]f32{ -1, 1 }, &previous) |palm, elbow, side, *last| {
+                const shoulder = a.torso.at(shoulderAt(side));
+                const axis = bendAxis(shoulder, elbow, palm);
+                if (frame > 0) try std.testing.expect(m.dot(axis, last.*) > 0);
+                last.* = axis;
+            }
+        }
+    }
+}
+
+fn fitted(r: *gfx.Renderer, unit: gfx.Unit, start: m.Vec3, end: m.Vec3, hinge: m.Vec3, size: f32) void {
+    const along = m.sub(end, start);
+    if (m.dot(hinge, hinge) == 0) return r.span(unit, start, end, size, rl.Color.white);
+    const x = m.scale(hinge, size);
+    const z = m.scale(m.norm(m.cross(x, along)), size);
+    r.part(unit, start, x, along, z, rl.Color.white);
 }
 
 pub fn drawGolfer(r: *gfx.Renderer, a: *const Rig, fabric: *const drape.Fabric, g: *const Ground) void {
@@ -991,9 +1065,8 @@ pub fn drawGolfer(r: *gfx.Renderer, a: *const Rig, fabric: *const drape.Fabric, 
         const turn = if (stroke) |shot| shot.follow else 0;
         const knee_axis = m.mix(body.z, m.scale(body.x, -1), turn);
         const knee = m.elbow(hip, ankle, Leg.thigh * size, Leg.shin * size, knee_axis);
-        r.span(.tube, ankle, knee, 0.062 * size, night);
-        r.ball(knee, 0.064 * size, night);
-        r.span(.tube, knee, hip, 0.065 * size, night);
+        fitted(r, .gaiter, ankle, knee, bendAxis(ankle, knee, hip), size);
+        r.span(.tube, knee, hip, 0.061 * size, night);
         boot.solid(r, .boot, m.zero3, v3(1, 1, 1), rl.Color.white);
         boot.solid(r, .block, v3(side * 0.084, 0.140, 0.032), v3(0.013, 0.016, 0.022), brass);
     }
@@ -1010,9 +1083,9 @@ pub fn drawGolfer(r: *gfx.Renderer, a: *const Rig, fabric: *const drape.Fabric, 
     for (a.palms, a.elbows, 0..) |palm, joint, i| {
         const side: f32 = if (i == 0) -1 else 1;
         const shoulder = torso.at(shoulderAt(side));
-        r.ball(shoulder, 0.098 * size, plum);
-        r.span(.tube, shoulder, joint, 0.092 * size, plum);
-        r.span(.sleeve, joint, palm, size, rl.Color.white);
+        const hinge = bendAxis(shoulder, joint, palm);
+        fitted(r, .upper_sleeve, shoulder, joint, hinge, size);
+        fitted(r, .sleeve, joint, palm, hinge, size);
         const on_strap = carrying and i == 1;
         const closed = if (stroke != null or i == a.held_in) a.held else null;
         const axis = if (on_strap)
@@ -1022,7 +1095,14 @@ pub fn drawGolfer(r: *gfx.Renderer, a: *const Rig, fabric: *const drape.Fabric, 
             m.scale(m.norm(m.cross(m.cross(axis, torso.z), axis)), size)
         else if (closed) |h| m.sub(body.at(h.normal), body.o) else m.scale(m.norm(m.cross(body.x, axis)), size);
         const thumb = m.add(m.scale(front, @cos(0.40)), m.scale(m.cross(axis, front), -side * @sin(0.40) / size));
-        r.part(.glove, palm, m.scale(m.cross(axis, thumb), 1 / size), axis, thumb, rl.Color.white);
+        const relaxed = !on_strap and closed == null and switch (pose) {
+            .stand, .walk => true,
+            .heed => |h| h.stance != .sink,
+            .holed => |h| h.over_par > 0 or (h.over_par >= -1 and i == 0),
+            .swing => false,
+        };
+        const glove: gfx.Unit = if (!relaxed) .glove else if (i == 0) .left_glove else .right_glove;
+        r.part(glove, palm, m.scale(m.cross(axis, thumb), 1 / size), axis, thumb, rl.Color.white);
     }
 
     hood(r, a.head, a.mood, a.squint);
@@ -1034,7 +1114,7 @@ fn leap(t: f32) struct { air: f32, height: f32, bend: f32 } {
     const u = m.clamp((t - takeoff) / duration, 0, 1);
     const air = 4 * u * (1 - u);
     const bend = hold(t, 0, 0.095, 0.095, 0.17) + hold(t, 0.72, 0.79, 0.79, 0.87) + 0.82 * hold(t, 1.31, 1.40, 1.40, 1.62);
-    return .{ .air = air, .height = 10.73 * duration * duration * air / 8, .bend = bend };
+    return .{ .air = air, .height = gravity * duration * duration * air / 8, .bend = bend };
 }
 
 /// A club in hand, in the frame of the body holding it.
@@ -1108,6 +1188,8 @@ const MemberPose = struct {
     shutter: f32,
 
     const finder = v3(0, 0.149, -0.110);
+    const cane_tip = v3(0.026, -0.912, 0.139);
+    const ferrule = 0.024;
 
     fn faceScale(p: MemberPose) f32 {
         return if (p.hare) 0.764 else 1;
@@ -1131,11 +1213,14 @@ const MemberPose = struct {
     }
 
     fn hand(p: MemberPose, s: f32) Frame {
-        const grip = if (p.hare)
-            if (s > 0) v3(0.202, 0.034, 0.003) else v3(-0.169, -0.052, 0.058)
+        if (p.hare) return if (s > 0)
+            p.prop.turned(v3(0.202, 0.034, 0.003), -0.45, -0.14).tilted(0.23)
         else
-            v3(s * 0.064, s * 0.051 - 0.023, 0);
-        return p.prop.turned(grip, -s * 0.45, -0.14);
+            p.prop.turned(v3(-0.154, -0.093, 0.082), -0.62, -0.16).tilted(1.56);
+        return if (s > 0)
+            p.prop.turned(v3(0.062, 0.062, -0.005), 1.22, -0.32).tilted(-1.81)
+        else
+            p.prop.turned(v3(-0.053, -0.092, 0.047), 1.71, 1.52);
     }
 
     fn elbow(p: MemberPose, s: f32) m.Vec3 {
@@ -1153,12 +1238,14 @@ const MemberPose = struct {
 fn memberPose(base: Frame, speech: Speech, hare: bool) MemberPose {
     const t = speech.time;
     const beat = @mod(t, 14.5);
-    const framing = if (hare) hold(beat, 6, 6.9, 8, 9) * m.smoothstep(0.6, 0, speech.focus) else 0;
-    const shutter = m.smoothstep(0.97, 1, framing) * hold(beat, 7.28, 7.39, 7.48, 7.7);
+    const framing = if (hare) hold(beat, 6, 6.9, 8.24, 9.1) * m.smoothstep(0.6, 0, speech.focus) else 0;
+    const pair = hold(beat, 7.28, 7.39, 7.48, 7.67) + hold(beat, 7.81, 7.92, 8.01, 8.20);
+    const shutter = m.smoothstep(0.97, 1, framing) * pair;
+    const reframe = framing * hold(beat, 7.51, 7.79, 8.24, 8.9);
     const breathe_out = if (hare) 0 else hold(beat, 1.8, 3.6, 5.4, 7.2) * (1 - speech.focus);
     const breath = @sin(t * @as(f32, if (hare) 1.8 else 1.39)) * (1 - 0.89 * framing);
     const turn = speech.pivot();
-    const rest = speech.turn - turn;
+    const rest = speech.look();
     const planted = base.turned(m.zero3, turn, 0);
     const width: f32 = if (hare) 0.327 else 0.479;
     const hip: f32 = if (hare) 0.551 else 0.294;
@@ -1167,19 +1254,21 @@ fn memberPose(base: Frame, speech: Speech, hare: bool) MemberPose {
     const lean = @as(f32, if (hare) -0.025 else 0.083) + speech.focus * 0.045 - speech.withdraw * 0.081 - 0.036 * stir + 0.061 * breathe_out;
     const lift = 0.012 * breath + 0.034 * stir - 0.10 * speech.nod - 0.037 * breathe_out;
     const twist = if (hare) 0.33 * rest + 0.22 * framing else m.clamp(0.23 * rest, -0.27, 0.27);
-    const body = planted.turned(v3(if (hare) -0.025 else 0.036, hip + lift, 0), twist, lean).tilted(if (hare) 0.042 else -0.036);
+    const weight = speech.footfall(-1).lift - speech.footfall(1).lift;
+    const brace = if (hare) -0.025 - 0.044 * framing else 0.036 + 0.029 * breathe_out;
+    const body = planted.turned(v3(brace + weight * 0.47, hip + lift - 0.18 * @abs(weight), 0), twist, lean).tilted(if (hare) 0.042 else -0.036);
     const chest = body.turned(v3(0, tall - hip, 0), 0, 0);
     const nod = speech.nod + 0.034 * @sin(t * 1.38) - 0.08 * speech.bearing.chin;
     const pitch = if (hare) 0.29 - speech.focus * 0.21 + speech.withdraw * 0.13 else 0.053 - speech.focus * 0.11 + 0.13 * breathe_out;
-    const watch = m.lerp(0.98 * rest - twist, 0.033, framing);
+    const watch = m.lerp(0.98 * rest - twist, 0.033, framing) + 0.052 * reframe - 0.20 * breathe_out;
     const dip = m.lerp(pitch + nod - lean, -0.044, m.smoothstep(0.02, 0.82, framing));
     const head = chest.turned(v3(0, 0.269, if (hare) 0.068 else 0.094), watch, dip).tilted(0.032 * breath + 0.065 * speech.focus - 0.09 * framing);
     const raise = 0.082 * speech.focus + 0.062 * speech.bearing.stretch;
-    const rise = 0.28 * speech.step * (1 - speech.step) * @min(1, @abs(speech.pivot_angle));
+    const rise = 0.28 * speech.step * (1 - speech.step) * @min(1, @abs(speech.pivot_angle - speech.planted_yaw));
     var pose = MemberPose{
         .body = body,
         .chest = chest,
-        .prop = planted.turned(v3(0.103, 0.936 + rise, 0.539), -0.25, 0),
+        .prop = planted.turned(v3(0.070, MemberPose.ferrule - MemberPose.cane_tip.y + rise, 0.504), -0.25, 0),
         .head = head,
         .width = width,
         .height = tall - hip,
@@ -1191,8 +1280,8 @@ fn memberPose(base: Frame, speech: Speech, hare: bool) MemberPose {
         const eye = pose.eye(-1);
         pose.prop = chest.turned(
             v3(0, -0.441 + raise, 0.361 + 0.36 * framing),
-            0.18 * (speech.plume_turn - speech.turn) * (1 - framing),
-            m.lerp(0.27 - 2.6 * raise, -0.014, framing),
+            0.18 * (speech.plume_turn - speech.turn) * (1 - framing) + 0.052 * reframe,
+            m.lerp(0.27 - 2.6 * raise, -0.014, framing) - 0.021 * reframe,
         ).tilted((-0.093 + 0.071 * speech.focus) * (1 - framing));
         const target = m.mad(eye.o, pose.prop.z, 0.175);
         pose.prop.o = m.mad(pose.prop.o, m.sub(target, pose.prop.at(MemberPose.finder)), framing);
@@ -1225,8 +1314,9 @@ test "Nell can lower her camera to greet a visitor throughout the shutter cycle"
     }
 }
 
-test "Nell raises the finder to her eye, keeping both hands on the camera" {
+test "Nell takes two photos with her eye on the finder and both hands on the camera" {
     const base = Frame.standing(m.zero3, m.heading(-2.57), 1);
+    var presses: usize = 0;
     var pressed = false;
     for (0..900) |i| {
         const p = memberPose(base, .{ .time = @as(f32, @floatFromInt(i)) / 60.0 }, true);
@@ -1234,11 +1324,12 @@ test "Nell raises the finder to her eye, keeping both hands on the camera" {
             const to_finder = m.sub(p.prop.at(MemberPose.finder), p.eye(-1).o);
             try std.testing.expect(m.dot(to_finder, p.prop.z) > 0);
             try std.testing.expect(m.len(m.cross(to_finder, p.prop.z)) < 1e-4);
-            pressed = true;
+            if (!pressed) presses += 1;
         }
+        pressed = p.shutter > 0;
         try checkCameraPose(p);
     }
-    try std.testing.expect(pressed);
+    try std.testing.expectEqual(@as(usize, 2), presses);
 }
 
 test "both members keep their grip while turning, breathing and addressing the golfer" {
@@ -1255,6 +1346,10 @@ test "both members keep their grip while turning, breathing and addressing the g
             speech.face(if (talking) turn else 0, dt);
             speech.feel(if (talking) .startled else .plain, dt);
             const p = memberPose(base, speech, hare);
+            if (!hare) {
+                const height = p.prop.at(MemberPose.cane_tip).y - MemberPose.ferrule;
+                if (speech.step == 0) try std.testing.expectApproxEqAbs(base.o.y, height, 1e-5) else try std.testing.expect(height >= base.o.y);
+            }
             for ([_]f32{ -1, 1 }) |s| try std.testing.expectApproxEqAbs(p.forearm(), m.len(m.sub(p.hand(s).o, p.elbow(s))), 1e-4);
         }
     };
@@ -1279,8 +1374,10 @@ fn member(r: *gfx.Renderer, base: Frame, speech: Speech, hare: bool) void {
     pin.solid(r, .ball, m.zero3, v3(0.063, 0.067, 0.025), trim);
     sprig(r, pin.turned(v3(0, 0, 0.022), 0, 0));
     for ([_]f32{ -1, 1 }) |s| {
-        for ([_]f32{ 0.16, 0.36, 0.56, 0.76 }) |u| {
-            body.solid(r, .ball, v3(0.25 * s * width, u * pose.height, width * 0.667), v3(0.023, 0.023, 0.015), brass);
+        for ([_]f32{ 0.15, 0.33, 0.51 }) |u| {
+            const x = 0.25 + 0.27 * u;
+            const button = body.turned(v3(x * s * width, u * pose.height, width * (0.707 - 0.144 * u)), 0.30 * s, 0);
+            button.solid(r, .ball, m.zero3, v3(0.024, 0.024, 0.016), brass);
         }
         blade(r, chest, .leaf, v3(s * width * 0.68, -0.05, width * 0.43), v3(s * 0.036, -0.408, width * 0.763), v3(0, 0, 1), 0.085, 0.037, trim);
         body.span(r, .taper, v3(s * 0.78 * width, 0.31, 0.405 * width), v3(s * 0.51 * width, 0.16, 0.61 * width), 0.026, trim);
@@ -1295,7 +1392,14 @@ fn member(r: *gfx.Renderer, base: Frame, speech: Speech, hare: bool) void {
         r.span(.taper, shoulder, elbow, radius, jacket);
         r.span(.cuff, elbow, hand.o, radius * 0.86, jacket);
         r.span(.tube, m.mix(elbow, hand.o, 0.73), m.mix(elbow, hand.o, 0.775), radius * 0.744, trim);
-        hand.tilted(s * 0.23).solid(r, .glove, m.zero3, v3(1.12, 1.18, 1.03), if (hare) rl.Color.white else hex(0x755694));
+        r.span(.taper, m.mix(elbow, hand.o, 0.80), hand.o, radius * 0.52, if (hare) leather else binding);
+        if (hare and s > 0) {
+            hand.solid(r, .glove, m.zero3, v3(1.12, 1.18, 1.03), rl.Color.white);
+        } else {
+            const glove: gfx.Unit = if (hare or s > 0) .right_glove else .left_glove;
+            const scale = if (hare) v3(1.08, 1.15, 1.0) else v3(1.25, 1.20, 1.09);
+            hand.solid(r, glove, m.zero3, scale, if (hare) rl.Color.white else hex(0xc68aad));
+        }
     }
     memberHead(r, pose, speech);
 }
@@ -1318,7 +1422,12 @@ fn cameraInHand(r: *gfx.Renderer, pose: MemberPose) void {
     camera.solid(r, .block, v3(0, -0.098, 0), v3(0.181, 0.013, 0.092), leather);
     const finder = MemberPose.finder;
     camera.solid(r, .block, m.add(finder, v3(0, -0.002, 0.089)), v3(0.061, 0.040, 0.089), enamel);
-    camera.solid(r, .block, m.add(finder, v3(0, 0, 0.179)), v3(0.034, 0.018, 0.002), hex(0x637883));
+    camera.span(r, .tube, finder, m.add(finder, v3(0, 0, -0.049)), 0.033, leather);
+    camera.span(r, .tube, m.add(finder, v3(0, 0, -0.043)), m.add(finder, v3(0, 0, -0.068)), 0.042, night);
+    camera.solid(r, .block, m.add(finder, v3(0, 0, 0.179)), v3(0.038, 0.021, 0.002), hex(0x637883));
+    camera.solid(r, .block, m.add(finder, v3(-0.026, 0, 0.182)), v3(0.009, 0.021, 0.002), cloth.fawn);
+    camera.solid(r, .block, v3(0.121, 0.042, 0.092), v3(0.027, 0.016, 0.005), brass);
+    camera.solid(r, .block, v3(0.121, 0.042, 0.098), v3(0.019, 0.009, 0.002), enamel);
     camera.span(r, .tube, v3(-0.116, 0.113, 0), v3(-0.116, 0.138, 0), 0.042, leather);
     camera.span(r, .tube, v3(-0.116, 0.135, 0), v3(-0.116, 0.145, 0), 0.036, enamel);
     const button = pose.shutterButton();
@@ -1340,12 +1449,15 @@ fn cameraInHand(r: *gfx.Renderer, pose: MemberPose) void {
 }
 
 fn walkingStick(r: *gfx.Renderer, grip: Frame) void {
-    const tip = v3(0.026, -0.926, 0.139);
+    const tip = MemberPose.cane_tip;
     grip.span(r, .taper, m.zero3, tip, 0.033, leather);
+    grip.solid(r, .ball, tip, v3(0.028, MemberPose.ferrule, 0.028), night);
     grip.span(r, .tube, tip, m.scale(tip, 0.93), 0.029, brass);
     grip.span(r, .tube, m.scale(tip, 0.122), m.scale(tip, 0.175), 0.036, brass);
-    grip.span(r, .tube, v3(-0.117, 0, 0), v3(0.172, 0, 0), 0.041, brass);
-    grip.solid(r, .ball, v3(0.174, 0, 0), v3(0.04, 0.046, 0.046), brass);
+    grip.span(r, .tube, v3(-0.082, 0, 0), v3(0.115, 0, 0), 0.041, leather);
+    grip.span(r, .taper, v3(0.104, 0, 0), v3(0.144, -0.016, 0), 0.039, brass);
+    grip.solid(r, .ball, v3(-0.079, 0, 0), v3(0.047, 0.055, 0.049), brass);
+    grip.solid(r, .ball, v3(0.141, -0.014, 0), v3(0.025, 0.029, 0.029), brass);
 }
 
 fn memberHead(r: *gfx.Renderer, pose: MemberPose, speech: Speech) void {
@@ -1360,7 +1472,7 @@ fn memberHead(r: *gfx.Renderer, pose: MemberPose, speech: Speech) void {
     for ([_]f32{ -1, 1 }) |s| {
         if (hare) {
             const beat = @mod(t, 14.5) - 0.11 * s;
-            const twitch = pose.framing * (hold(beat, 7.44, 7.57, 7.63, 7.98) - 0.32 * hold(beat, 7.74, 7.94, 8.04, 8.42));
+            const twitch = pose.framing * (hold(beat, 7.44, 7.57, 7.63, 7.98) + 0.71 * hold(beat, 7.97, 8.10, 8.16, 8.51));
             const pitch = 0.062 * @sin(t * 1.41 + s) + speech.focus * 0.19 - 0.198 + 0.16 * speech.bearing.crest + (0.153 - 0.31 * speech.withdraw) * s - 0.15 * twitch;
             const ear = head.turned(v3(s * 0.091, 0.184, -0.063), 0.38 * s - 0.38 * lag - s * 0.27 * twitch, pitch).tilted(s * 0.26 + 0.15 - 0.27 * lag);
             ear.solid(r, .long_ear, m.zero3, v3(0.96, 1 + 0.071 * s, 1), rl.Color.white);
@@ -1450,14 +1562,14 @@ fn odette(r: *gfx.Renderer, base: Frame, speech: Speech, g: *const Ground) void 
     const t = speech.time;
     const deep = cloth.quill;
     const straw = hex(0xb57b43);
-    const settle = 0.072 * speech.step * (1 - speech.step) * @min(1, @abs(speech.pivot_angle));
+    const settle = 0.072 * speech.step * (1 - speech.step) * @min(1, @abs(speech.pivot_angle - speech.planted_yaw));
     const mien = speech.bearing;
     const laugh = mien.shake * @sin(t * 15);
     const breath = 0.012 * @sin(t * 1.7) - settle + 0.012 * laugh;
     const drift = 0.016 * @sin(t * 1.13);
     const wake = m.clamp(speech.turn - speech.plume_turn, -1, 1);
     const yaw = speech.pivot();
-    const turn = speech.turn - yaw;
+    const turn = speech.look();
     const f = base.turned(m.zero3, yaw, 0);
     const shift = 0.024 * @sin(t * 0.62) + 0.026 * speech.focus + 0.39 * (speech.footfall(-1).lift - speech.footfall(1).lift) - 0.080 * mien.perch;
     const lean = 0.079 * speech.withdraw + 0.025 * mien.stretch + 0.021 * mien.chin;
@@ -1512,9 +1624,11 @@ fn odette(r: *gfx.Renderer, base: Frame, speech: Speech, g: *const Ground) void 
     sprig(r, brooch.turned(v3(0, 0, 0.029), 0, 0));
 
     const pause = @mod(t, 16.0);
-    const scan = hold(pause, 2.6, 3.1, 5.7, 6.5) * (1 - speech.focus);
-    const listen = hold(pause, 9.1, 9.5, 11.0, 12.3) * (1 - speech.focus);
-    const tilt = -0.082 * scan + 0.122 * listen + 0.225 * speech.focus + speech.tracking + speech.nod - 0.36 * mien.chin + 0.035 * laugh;
+    const idle = m.smoothstep(0.71, 0, speech.focus);
+    const scan = hold(pause, 2.6, 3.1, 5.7, 6.5) * idle;
+    const listen = hold(pause, 9.1, 9.5, 11.0, 12.3) * idle;
+    const chin = if (mien.chin > 0) (0.195 - 0.55 * mien.shake) * mien.chin else -0.36 * mien.chin;
+    const tilt = -0.082 * scan + 0.122 * listen + 0.225 * speech.focus + speech.tracking + speech.nod + chin + 0.035 * laugh;
     const glance = 0.8 * turn + 0.49 * scan - 0.26 * listen;
     const cant = -0.047 + 0.19 * listen + 0.14 * speech.focus - 0.11 * wake - 0.72 * speech.nod;
     const draw_back = 0.29 * speech.withdraw;
@@ -1538,7 +1652,8 @@ fn odette(r: *gfx.Renderer, base: Frame, speech: Speech, g: *const Ground) void 
             eye.solid(r, .ball, gaze, v3(0.010, 0.018 * aperture, 0.006), night);
         }
         const splay = s * (0.14 + 0.067 * crest);
-        blade(r, h, .feather, v3(s * 0.116, 0.022, 0.078), v3(splay + 0.027 * wake, 0.037 + 0.36 * drift + 0.068 * crest, -0.329), v3(s, 0, 0), 0.028, 0.013, deep);
+        const cover: f32 = if (s < 0) 0.032 else 0;
+        blade(r, h, .feather, v3(s * (0.116 + 0.52 * cover), 0.022, 0.055 - cover), v3(splay - cover + 0.027 * wake, 0.037 + 0.36 * drift + 0.068 * crest, -0.329), v3(s, 0, 0), 0.028, 0.013, deep);
         blade(r, h, .feather, v3(s * 0.060, 0.083, 0.066), v3(splay + 0.067 * wake, 0.143 + drift + 0.15 * crest, -0.467 + 0.05 * crest + 0.032 * s), v3(0, -1, 0), 0.053, 0.034, deep);
     }
     blade(r, h, .feather, v3(0, 0.058, 0.088), v3(0.015 + 0.108 * wake, 0.323 + 1.45 * drift + 0.165 * speech.plumes, -0.650 + 0.17 * speech.plumes), v3(0, -1, 0), 0.064, 0.061, hex(0x943f50));
@@ -1591,6 +1706,19 @@ const Kit = struct {
         .{ v3(0.050, 1.006, -0.086), 4.00, .sw },
     };
 
+    fn clubHead(f: Frame, tip: m.Vec3, angle: f32) Frame {
+        return f.turned(tip, angle + std.math.pi, std.math.pi + 0.24);
+    }
+
+    fn collider(f: Frame) drape.Pack {
+        var pack = drape.Pack{ .axis = .{ f.at(base), f.at(lip) }, .heads = undefined };
+        for (clubs, &pack.heads) |club, *center| {
+            const face = clubHead(f, club[0], club[1]);
+            center.* = face.at(v3(if (club[2].kind() == .wood) 0.048 else 0, 0, 0.048));
+        }
+        return pack;
+    }
+
     fn frame(f: Frame, pocket_angle: f32) Frame {
         const y = m.norm(m.sub(f.at(lip), f.at(base)));
         const x = m.norm(m.cross(f.turned(m.zero3, pocket_angle, 0).z, y));
@@ -1620,7 +1748,7 @@ fn gear(r: *gfx.Renderer, f: Frame, pocket_angle: f32) void {
         const shaft = m.norm(m.sub(tip, start));
         f.span(r, .tube, m.mad(tip, shaft, -0.095), tip, 0.019, binding);
         f.span(r, .tube, m.mad(tip, shaft, -0.106), m.mad(tip, shaft, -0.088), 0.020, brass);
-        clubFace(r, f.turned(tip, angle + std.math.pi, std.math.pi + 0.24), club);
+        clubFace(r, Kit.clubHead(f, tip, angle), club);
     }
 }
 
@@ -1773,6 +1901,29 @@ test "stopping holds the loaded boot until the other lands, then takes a gatheri
         }
         try std.testing.expect(landed[0] and landed[1]);
     };
+}
+
+test "the golfer settles into a hand at the brow, keeping both boots planted, then looks up" {
+    const base = Frame.standing(m.zero3, m.heading(0.4), 1);
+    var previous: ?Rig = null;
+    var rested = false;
+    var looked = false;
+    for (0..504) |i| {
+        const t = @as(f32, @floatFromInt(i)) / 120;
+        const a = rig(base, .{ .holed = .{ .t = t, .over_par = 2 } });
+        const hand = m.sub(a.palms[0], a.head.o);
+        if (m.len(hand) < 0.39 and a.head.z.y < -0.5) rested = true;
+        if (rested and m.dot(a.head.z, base.x) > 0.7 and a.head.z.y > 0) looked = true;
+        try std.testing.expect(m.len(hand) > 0.335);
+        for (a.legs, a.palms, [_]f32{ -1, 1 }, 0..) |leg, palm, side, j| {
+            const boot = leg.boot(a.body);
+            try std.testing.expectEqual(Leg.rest(side).boot(base), boot);
+            try std.testing.expect(m.len(m.sub(a.torso.at(shoulderAt(side)), palm)) <= 2 * arm_segment);
+            if (previous) |last| try std.testing.expect(m.len(m.sub(a.elbows[j], last.elbows[j])) < 0.05);
+        }
+        previous = a;
+    }
+    try std.testing.expect(looked);
 }
 
 test "a landing takes the load on bent knees with both soles down and hands in reach" {

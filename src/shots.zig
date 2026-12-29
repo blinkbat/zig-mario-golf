@@ -66,6 +66,7 @@ const shots = [_]Shot{
     .{ .name = "portrait-bram", .setup = portraitBram, .study = true },
     .{ .name = "portrait-nell", .setup = portraitNell, .study = true },
     .{ .name = "nell-framing", .setup = nellFraming, .study = true },
+    .{ .name = "nell-second", .setup = secondExposure, .study = true },
     .{ .name = "hero-front", .setup = heroFront, .study = true },
     .{ .name = "hero-side", .setup = heroSide, .study = true },
     .{ .name = "hero-back", .setup = heroBack, .study = true },
@@ -73,6 +74,7 @@ const shots = [_]Shot{
     .{ .name = "stride-recovery", .setup = recovery, .study = true },
     .{ .name = "stride-left", .setup = strideLeft, .study = true },
     .{ .name = "stride-turn", .setup = strideTurn, .study = true },
+    .{ .name = "crosswind", .setup = crosswind, .study = true },
     .{ .name = "stride-stop", .setup = strideStop, .study = true },
     .{ .name = "odette", .setup = odetteFront, .study = true },
     .{ .name = "odette-side", .setup = odetteSide, .study = true },
@@ -102,6 +104,7 @@ const shots = [_]Shot{
     .{ .name = "approach", .setup = approach },
     .{ .name = "pennant", .setup = pennant, .study = true },
     .{ .name = "shore", .setup = shore, .study = true },
+    .{ .name = "shallows", .setup = shallows, .study = true },
     .{ .name = "boughs-oak", .setup = boughs(.oak, false), .study = true },
     .{ .name = "boughs-pine", .setup = boughs(.pine, false), .study = true },
     .{ .name = "boughs-birch", .setup = boughs(.birch, false), .study = true },
@@ -123,6 +126,7 @@ const shots = [_]Shot{
     .{ .name = "birdie", .setup = birdie },
     .{ .name = "even", .setup = even },
     .{ .name = "topple", .setup = topple },
+    .{ .name = "regret", .setup = regret, .study = true },
     .{ .name = "words-tee", .setup = wordsTee },
     .{ .name = "words-brag", .setup = wordsBrag },
     .{ .name = "words-jab", .setup = wordsJab },
@@ -222,9 +226,9 @@ fn saveFrame(path: []const u8) !void {
 
 fn motion(g: *Game) !void {
     try std.fs.cwd().makePath("shots/motion");
-    const Cut = enum { collar, run, heron, hearth, lens, drive, jump };
+    const Cut = enum { collar, run, heron, hearth, lens, drive, regret, jump };
     var number: usize = 0;
-    for (std.enums.values(Cut), [_]usize{ 66, 96, 60, 48, 99, 126, 81 }) |cut, frames| {
+    for (std.enums.values(Cut), [_]usize{ 66, 96, 60, 48, 99, 126, 81, 81 }) |cut, frames| {
         g.progress = .{};
         g.round = .{};
         g.time = 0;
@@ -241,6 +245,7 @@ fn motion(g: *Game) !void {
                 wait(g, 5.87 - g.hub.speech[1].time);
             },
             .drive => tee(g),
+            .regret => atCup(g, 3, 0),
             .jump => atCup(g, -2, 0),
         }
         for (0..frames) |i| {
@@ -270,7 +275,7 @@ fn motion(g: *Game) !void {
                 .drive => {
                     if (g.play.phase == .flight and g.play.clock >= 0.06) reverseSwing(g) else faceSwing(g);
                 },
-                .jump => {},
+                .regret, .jump => {},
             }
             g.drawWorld(false);
             var buf: [64]u8 = undefined;
@@ -595,6 +600,12 @@ fn nellFraming(g: *Game) void {
     wait(g, 7.4 - g.hub.speech[1].time);
     framingCamera(g);
 }
+fn secondExposure(g: *Game) void {
+    room(g);
+    wait(g, 7.96 - g.hub.speech[1].time);
+    g.hub.cam.target = m.v3(3.67, 1.58, -1.63);
+    g.hub.cam.position = m.add(g.hub.cam.target, m.v3(-1.82, 0.34, 1.94));
+}
 fn framingCamera(g: *Game) void {
     g.hub.cam.target = m.v3(3.68, 1.61, -1.84);
     g.hub.cam.position = m.add(g.hub.cam.target, m.v3(0.87, 0.13, 3.32));
@@ -642,6 +653,12 @@ fn strideStop(g: *Game) void {
     const cam = g.hub.cam;
     wait(g, 0.10);
     g.hub.cam = cam;
+}
+fn crosswind(g: *Game) void {
+    strideTurn(g);
+    for (0..6) |_| g.update(dt, .{ .move = .{ 0, -1 } });
+    g.hub.cam.target = m.add(g.hub.pos, m.v3(0, 1.06, 0));
+    g.hub.cam.position = m.add(g.hub.cam.target, m.v3(1.74, 0.32, -3.50));
 }
 fn odetteSide(g: *Game) void {
     sit(g, host.x, host.z, 0.95, 1.25);
@@ -818,6 +835,13 @@ fn shore(g: *Game) void {
     g.play.cam.position = m.add(g.g.seat(1.5, -275), m.v3(0, 2.3, 0));
     g.play.cam.target = g.g.seat(-13, -295);
 }
+fn shallows(g: *Game) void {
+    tee(g);
+    const level = g.g.layout.water_y;
+    g.play.cam.position = m.v3(-1.27, level + 0.56, -279.79);
+    g.play.cam.target = m.v3(-1.99, level + 0.21, -281.84);
+    g.play.cam.fovy = 37;
+}
 fn boughs(comptime kind: @import("ground.zig").TreeKind, comptime close: bool) *const fn (*Game) void {
     return struct {
         fn setup(g: *Game) void {
@@ -915,6 +939,12 @@ fn even(g: *Game) void {
 }
 fn topple(g: *Game) void {
     atCup(g, 3, 2.4);
+}
+fn regret(g: *Game) void {
+    atCup(g, 3, 1.45);
+    const cam = &g.play.cam;
+    cam.position = m.mix(cam.target, cam.position, 0.68);
+    cam.target.y += 0.23;
 }
 fn wordsTee(g: *Game) void {
     g.open(.hole);

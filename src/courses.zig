@@ -217,9 +217,11 @@ const h9 = Layout{
 };
 
 pub const holes = [_]*const Layout{ &hole, &h2, &h3, &h4, &h5, &h6, &h7, &h8, &h9 };
-pub const per_course = 3;
-pub const names = [_][:0]const u8{ "Milkwood", "Bellwater", "Vesper Hill" };
-pub const descriptions = [_][:0]const u8{ "A brook, a hayfield and the long bend home.", "Cross the marsh or take the bank.", "Climb through the pines to a downhill finish." };
+pub const Course = enum { milkwood, bellwater, vesper_hill };
+const course_count = std.enums.values(Course).len;
+pub const per_course: comptime_int = @divExact(holes.len, course_count);
+pub const names = [course_count][:0]const u8{ "Milkwood", "Bellwater", "Vesper Hill" };
+pub const descriptions = [course_count][:0]const u8{ "A brook, a hayfield and the long bend home.", "Cross the marsh or take the bank.", "Climb through the pines to a downhill finish." };
 
 pub const lounge = Layout{
     .name = "Clubhouse",
@@ -275,7 +277,7 @@ test "every hole is playable: tee and pin in bounds, on their own surface, at a 
         try std.testing.expectEqual(g.Surface.green, land.surface(h.pin[0], h.pin[1]));
         try std.testing.expect(land.edge(.green, h.pin[0], h.pin[1]) < -3);
         try std.testing.expect(!land.out(h.tee[0], h.tee[1]) and !land.out(h.pin[0], h.pin[1]));
-        const yards = std.math.hypot(h.pin[0] - h.tee[0], h.pin[1] - h.tee[1]);
+        const yards = h.yards();
         const range: [2]f32 = switch (h.par) {
             3 => .{ 90, 230 },
             4 => .{ 240, 440 },

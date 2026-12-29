@@ -104,7 +104,7 @@ pub const Game = struct {
             .hole => {
                 s.load(courses.holes[s.round.index]);
                 if (!s.round.full or s.round.index % courses.per_course == 0) s.powers = powers_per_round;
-                s.play = Play.init(&s.g, &s.progress.golfer, .greenhorn, &s.powers, s.seed());
+                s.play = Play.init(&s.g, &s.progress.golfer, &s.powers, s.seed());
                 s.play.practice_at = s.round.practiceAt();
                 s.play.map = &s.stage;
                 s.play.join(&s.progress.rapport);
@@ -133,10 +133,7 @@ pub const Game = struct {
     /// Where the flow heads once the current card is put away.
     fn onward(s: *Game) void {
         if (s.progress.golfer.points > 0) return s.open(.train);
-        if (s.round.more()) {
-            s.round.index += 1;
-            s.go(.hole);
-        } else s.go(.club);
+        s.go(if (s.round.more()) .hole else .club);
     }
 
     pub fn update(s: *Game, dt: f32, raw: input.Input) void {
@@ -148,6 +145,7 @@ pub const Game = struct {
             s.curtain += dt * 3.2;
             if (s.curtain >= 1) {
                 s.next = null;
+                if (n == .hole and (s.scene == .card or s.scene == .train)) s.round.index += 1;
                 s.open(n);
                 s.curtain = 1;
             }
@@ -344,7 +342,7 @@ pub const Game = struct {
         shown.earn(@intFromFloat(@as(f32, @floatFromInt(s.earned)) * t));
         ui.text(.title, ui.print(&buf, "Level {d}", .{shown.level}), x, y, 28, ui.ink, .left);
         ui.text(.title, ui.print(&buf, "+{d} XP", .{s.earned}), x + w, y, 28, ui.leaf, .right);
-        ui.bar(x, y + 36, w, 24, @as(f32, @floatFromInt(shown.xp)) / @as(f32, @floatFromInt(shown.goal())), ui.sky);
+        ui.bar(x, y + 36, w, 24, shown.climb(), ui.sky);
         if (shown.level > s.before.level) {
             const pop = 1 + 0.08 * @sin(s.time * 7);
             ui.label(.title, "Level up!", x + w / 2, y + 62, 34 * pop, ui.bliss, .center);
@@ -448,7 +446,7 @@ test "a practice card can level up, train and return to the club without posting
     s.round = .{ .full = true, .index = i };
     s.progress.records.visits.getPtr(member).answer(.shrug);
     s.progress.golfer.xp = s.progress.golfer.goal() - 1;
-    s.play = Play.init(&s.g, &s.progress.golfer, .greenhorn, &s.powers, 0);
+    s.play = Play.init(&s.g, &s.progress.golfer, &s.powers, 0);
     s.play.join(&s.progress.rapport);
     s.progress.rapport.answer(.brag, true);
     s.play.strokes = s.play.limit();
@@ -465,4 +463,16 @@ test "a practice card can level up, train and return to the club without posting
     s.update(0.5, confirm);
     try std.testing.expectEqual(@as(u16, 0), s.progress.golfer.points);
     try std.testing.expectEqual(@as(?Scene, .club), s.next);
+}
+
+test "the card keeps its hole number until the curtain has closed on it" {
+    var s = Game{ .r = undefined, .trees = undefined, .progress = .{}, .saving = .capture, .curtain = 0 };
+    s.scene = .card;
+    s.round = .{ .full = true };
+    s.onward();
+    try std.testing.expectEqual(@as(?Scene, .hole), s.next);
+    while (s.curtain < 0.9) {
+        s.update(1.0 / 60.0, .{});
+        try std.testing.expectEqual(@as(usize, 0), s.round.index);
+    }
 }

@@ -10,7 +10,8 @@ const air = 0.0043;
 const curl = 0.30;
 /// Altitude in yards at which the wind blows at its stated speed.
 const wind_full = 18;
-const mph = 0.4889;
+/// Yards per second in one mile per hour.
+pub const mph = 1760.0 / 3600.0;
 const cup = 0.17;
 pub const flag_height = 3.12;
 

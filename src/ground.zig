@@ -120,6 +120,17 @@ pub const Layout = struct {
     water_y: f32 = -2,
     wind: f32 = 0,
     seed: u32,
+
+    pub fn yards(l: *const Layout) f32 {
+        return std.math.hypot(l.pin[0] - l.tee[0], l.pin[1] - l.tee[1]);
+    }
+};
+
+/// The open floor of the clubhouse, wall to wall.
+pub const lounge = struct {
+    pub const half = 7.8;
+    pub const back = -2.7;
+    pub const front = 4.3;
 };
 
 pub const Surface = enum {
@@ -286,7 +297,7 @@ pub const Ground = struct {
         return if (fairway < fairway_rough or green < green_rough) .rough else .deep;
     }
     pub fn obstructed(g: *const Ground, x: f32, z: f32, room: f32) bool {
-        if (g.layout.indoor) return @abs(x) + room > 7.8 or z - room < -2.7 or z + room > 4.3;
+        if (g.layout.indoor) return @abs(x) + room > lounge.half or z - room < lounge.back or z + room > lounge.front;
         for (g.layout.buildings) |b| if (b.covers(x, z, room)) return true;
         for (g.trees) |t| if (std.math.hypot(x - t.base.x, z - t.base.z) < Tree.form(t.kind).trunk * t.size + room) return true;
         for (g.layout.monuments) |o| for (Monument.solids(o.kind)) |s| {

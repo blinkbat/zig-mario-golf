@@ -33,12 +33,14 @@ const coat = [_]Ring{
     .{ 0.290, 0.218, 0.178, 0, plum },
     .{ 0.368, 0.240, 0.181, 0, plum },
     .{ 0.401, 0.248, 0.174, 0, hex(0x8b402f) },
-    .{ 0.418, 0.257, 0.219, -0.008, hex(0xb45c30) },
-    .{ 0.447, 0.263, 0.231, -0.008, hex(0xb45c30) },
-    .{ 0.476, 0.249, 0.224, -0.008, hex(0x903f2e) },
-    .{ 0.492, 0.264, 0.237, -0.008, mustard },
-    .{ 0.530, 0.250, 0.238, -0.006, mustard },
-    .{ 0.554, 0.209, 0.207, -0.006, hex(0xe1a147) },
+    .{ 0.414, 0.256, 0.218, -0.008, hex(0xa04a2e) },
+    .{ 0.433, 0.271, 0.234, -0.008, hex(0xbd6030) },
+    .{ 0.465, 0.258, 0.225, -0.008, hex(0x803a32) },
+    .{ 0.472, 0.240, 0.214, -0.008, hex(0x903f2e) },
+    .{ 0.479, 0.276, 0.244, -0.008, hex(0xc27233) },
+    .{ 0.496, 0.280, 0.245, -0.008, mustard },
+    .{ 0.533, 0.264, 0.232, -0.006, mustard },
+    .{ 0.554, 0.230, 0.210, -0.006, hex(0xe1a147) },
     .{ 0.563, 0.167, 0.181, -0.006, hex(0x9a4930) },
     .{ 0.586, 0.114, 0.122, 0, hex(0x9a4930) },
 };
@@ -49,9 +51,9 @@ const hood = [_]Ring{
     .{ -face_depth, 0.164, 0.124, -0.032, shade },
     .{ -0.241, 0.189, 0.153, -0.032, hex(0x42203b) },
     .{ -0.292, 0.195, 0.165, -0.032, hex(0x69344c) },
-    .{ -0.305, 0.200, 0.174, -0.032, hex(0xcc8347) },
-    .{ -0.306, 0.210, 0.187, -0.031, hex(0x944357) },
-    .{ -0.284, 0.231, 0.209, -0.029, binding },
+    .{ -0.305, 0.200, 0.174, -0.032, hex(0xc88248) },
+    .{ -0.306, 0.208, 0.184, -0.031, hex(0x903d50) },
+    .{ -0.279, 0.236, 0.214, -0.029, binding },
     .{ -0.262, 0.226, 0.211, -0.028, plum },
     .{ -0.218, 0.252, 0.245, -0.016, plum },
     .{ -0.121, 0.282, 0.274, 0.003, plum },
@@ -113,12 +115,22 @@ fn cut(unit: gfx.Unit, ring: Ring, angle: f32) m.Vec3 {
         const arch = 0.014 * m.smoothstep(0.64, 0, @abs(z - 0.32)) * m.smoothstep(-0.02, -0.09, y);
         return v3(x * ring[1] * (1 - 0.090 * z + 0.18 * toe), y + lift + arch, z * ring[2] + ring[3]);
     }
-    if (unit == .sleeve) return v3(x * ring[1], y, z * ring[2]);
+    if (unit == .sleeve or unit == .upper_sleeve) {
+        const forearm = unit == .sleeve;
+        const loose = if (forearm) m.smoothstep(-0.12, 0.27, y) * m.smoothstep(0.88, 0.62, y) else m.smoothstep(0.24, 0.92, y);
+        const tuck = loose * (0.035 * @cos(5 * a + 2 * y) - 0.047 * @sin(3 * a - y * 5));
+        const bias_cut = loose * (0.058 * x + 0.036 * z + 0.022 * @sin(2 * a + 4 * y));
+        return v3(x * ring[1] * (1 + tuck), y + bias_cut, ring[3] + z * ring[2] * (1 + tuck));
+    }
+    if (unit == .gaiter) return v3(x * ring[1], y + 0.035 * x * m.smoothstep(0.2, 0.6, y), z * ring[2] + ring[3]);
     if (unit == .glove) return v3(x * ring[1] * (1 + 0.35 * z * z), y, z * ring[2] * (1 + 0.35 * x * x) + ring[3]);
     if (unit == .coat and y > 0.39) {
-        const wrap = m.smoothstep(0.39, 0.476, y);
-        const fold = 0.032 * x + 0.020 * z + 0.009 * @sin(3 * a + y * 13);
-        return v3(x * ring[1], y + wrap * fold, ring[3] + z * ring[2]);
+        const wrap = m.smoothstep(0.39, 0.472, y);
+        const fold = 0.031 * x + 0.022 * z + 0.012 * @sin(3 * a + y * 13);
+        const knot = m.smoothstep(0.63, 0, @abs(x + 0.31)) * @max(0, -z);
+        const pull = m.smoothstep(0.53, 0.471, y) * 0.028 * @sin(2 * a + 0.24);
+        const gathers = wrap * (0.008 * @sin(a * 4 + y * 9) - 0.012 * knot);
+        return v3(x * (ring[1] + gathers), y + wrap * (fold + pull + knot * (0.47 - y) * 0.38), ring[3] + z * (ring[2] + gathers));
     }
     if (unit == .hood) {
         const brow = m.smoothstep(0.08, -0.25, y);
@@ -127,20 +139,24 @@ fn cut(unit: gfx.Unit, ring: Ring, angle: f32) m.Vec3 {
         const drape = m.smoothstep(-0.28, -0.04, y) * m.smoothstep(0.34, 0.14, y);
         const fold = drape * m.smoothstep(0.23, 0, @abs(z + 0.43 - 0.6 * y));
         const turn = m.smoothstep(0.15, 0.59, y);
-        const width = ring[1] * (1 + pleat - 0.094 * fold - z * (0.14 + 0.18 * brow));
+        const seam = m.smoothstep(0.21, 0, @abs(x)) * m.smoothstep(-0.28, -0.12, y) * @max(0, z);
+        const width = ring[1] * (1 + pleat - 0.121 * fold - z * (0.14 + 0.18 * brow));
         const arch = z + brow * (0.32 * peak - 0.11 * x - 0.13 * x * x);
         const lip = m.smoothstep(-face_depth, -0.298, y) * (0.077 * peak - 0.034 * x * x);
-        return v3(x * width + 0.080 * turn, y - lip, ring[3] + ring[2] * (arch + pleat));
+        return v3(x * width + 0.072 * turn, y - lip, ring[3] + ring[2] * (arch + pleat + 0.052 * seam));
     }
     if (unit == .hare or unit == .badger) {
         const cheek = m.smoothstep(-0.14, 0.25, y);
         const taper = m.smoothstep(0.17, 0.38, y) + m.smoothstep(0.05, -0.18, y);
         const arc = a + x * (if (unit == .hare) m.lerp(-0.87, 0.15, cheek) else (0.10 - 0.85 * z) * taper);
-        return v3(@cos(arc) * ring[1], y, ring[3] + @sin(arc) * ring[2]);
+        const fur = m.smoothstep(0.10, -0.70, z) * m.smoothstep(0.33, 0.08, y);
+        const tuft = 0.16 * fur * m.smoothstep(0.06, -0.04, y) * m.smoothstep(-0.21, -0.04, y);
+        return v3(@cos(arc) * ring[1] * (1 + tuft), y - 0.040 * tuft, ring[3] + @sin(arc) * ring[2]);
     }
     if (unit == .long_ear) {
         const bowl = m.smoothstep(-0.38, -1, z) * m.smoothstep(0, 0.24, y);
-        return v3(x * ring[1], y, ring[3] + ring[2] * (z + 0.58 * bowl));
+        const curl = m.smoothstep(0.35, 0.70, y);
+        return v3(x * ring[1] + 0.038 * curl, y, ring[3] + ring[2] * (z + 0.74 * bowl + 0.68 * x * curl));
     }
     if (unit == .flat_cap) {
         const roll = m.smoothstep(0, 0.06, y);
@@ -160,12 +176,14 @@ fn cut(unit: gfx.Unit, ring: Ring, angle: f32) m.Vec3 {
     else
         @cos(8 * a + x + 2 * y) + 0.36 * @cos(5 * a);
     const seam = if (unit == .coat) m.smoothstep(0.35, 0, @abs(angle - 1.5 * std.math.pi)) else 0;
-    const fullness = 1 + free * (0.052 * fold + 0.033 * seam) + 0.13 * bias * m.smoothstep(0.05, 0.75, z);
+    const knees = if (cape) 0 else m.smoothstep(-0.32, -0.19, y) * m.smoothstep(0.12, -0.15, y) * m.smoothstep(0, -0.72, z);
+    const fullness = 1 + free * (0.052 * fold + 0.058 * seam) + 0.065 * knees + 0.13 * bias * m.smoothstep(0.05, 0.75, z);
     // Lift the front edges and leave a longer, fluted back.
     const split = m.smoothstep(-0.86, -1.0, z);
     const yoke = if (cape) m.smoothstep(1.05, 1.235, y) * m.smoothstep(1.315, 1.258, y) else 0;
     const rise = free * (-0.055 * z + 0.012 * fold + split * (0.066 - 0.014 * x)) - 0.039 * bias * x - yoke * (0.06 * z * z + 0.019 * z - 0.012 * x);
-    return v3(x * ring[1] * fullness, y + rise - 0.017 * seam * free, z * ring[2] * fullness + ring[3]);
+    const overlap = if (cape) 0 else free * (0.018 + 0.032 * seam - 0.019 * x);
+    return v3(x * ring[1] * fullness, y + rise - overlap, z * ring[2] * fullness + ring[3]);
 }
 
 const patch = .{ .row = 8, .column = 18, .width = 3 };
@@ -239,7 +257,7 @@ fn garment(b: *gfx.Builder, unit: gfx.Unit, rings: []const Ring, count: usize) v
     for (rings, 0..) |ring, i| {
         const first = i == 0;
         const last = i + 1 == rings.len;
-        const center = if (unit == .hood) m.mix(cut(unit, ring, 0), cut(unit, ring, std.math.pi), 0.5) else v3(0, ring[0], ring[3]);
+        const center = if (unit == .hood or unit == .long_ear) m.mix(cut(unit, ring, 0), cut(unit, ring, std.math.pi), 0.5) else v3(0, ring[0], ring[3]);
         b.give = giveAt(unit, ring);
         for (0..count) |j| {
             const angle = step * @as(f32, @floatFromInt(j));
@@ -265,7 +283,8 @@ fn garment(b: *gfx.Builder, unit: gfx.Unit, rings: []const Ring, count: usize) v
             var c = ring[4];
             if (unit == .badger and i >= 1 and i < 9 and (j >= 30 or j < 4 or (j >= 12 and j < 18))) c = mask;
             if (unit == .hare and j >= 16) c = fawn;
-            if (unit == .long_ear and i >= 1 and i < 5 and j >= 12 and j < 18) c = hex(0x783848);
+            if (unit == .long_ear and i >= 1 and i < 5 and j >= 12 and j < 18) c = if (j == 12 or j == 17) hex(0x572f40) else hex(0x883f49);
+            if (unit == .long_ear and i >= 1 and i < 5 and (j == 11 or j == 18)) c = hex(0xda8b52);
             if (unit == .flat_cap and i >= 3 and j % 8 == 4) c = hex(0x592f36);
             if ((unit == .greatcoat or unit == .pea_coat) and i >= 2 and i < 8 and j == 27) c = rings[0][4];
             if (unit == .glove and j >= 8 and i > 0 and i < 9) {
@@ -285,19 +304,24 @@ fn garment(b: *gfx.Builder, unit: gfx.Unit, rings: []const Ring, count: usize) v
                 if (j == 3 * count / 4) c = hex(0x50283f) else if (j == count / 4 or j + 1 == count / 4) c = hex(0x6d354e);
                 if (ring[0] < 0.132 and (j < 5 or j >= count - 4 or j >= 20 and j < 27)) c = hex(0x67324c);
             }
+            if (unit == .coat and ring[0] < 0.132 and j == 3 * count / 4) c = binding;
             if (unit == .mantle and i >= 2 and i < 5) {
                 if (j == 3 * count / 4) c = hex(0x6e2842);
                 if (j == count / 4 or j + 1 == count / 4) c = hex(0x7a2f46);
             }
             if (unit == .hood) {
                 if (i >= patch.row and i < patch.row + patch.width and j >= patch.column and j < patch.column + patch.width) c = hex(0x4c293f);
-                if (i >= 6 and (j == count / 4 or j == 3 * count / 4)) c = hex(0x67354f);
+                if (i >= 6 and (j == count / 4 or j == 3 * count / 4)) c = hex(0x572c44);
+                if (i >= 6 and j + 1 == count / 4) c = hex(0x904453);
                 if (i >= 6 and (j >= 21 and j < 26 or j > 27 and j <= 31)) c = hex(0x612e48);
             }
             for ([_]usize{ 0, 1, 2, 0, 2, 3 }, 0..) |k, vertex| {
                 const give = if (k == 1 or k == 2) giveAt(unit, next) else b.give;
                 const chevron = unit == .mantle and i == 2 and j % 5 == 1 and vertex >= 3;
-                b.vert(p[k], n[k], if (chevron) hex(0x63243e) else c, give);
+                const whisker = (i == 2 or i == 3) and ((j == 0 and vertex < 3) or (j == 15 and vertex >= 3));
+                const tooth = unit == .badger and i == 2 and ((j == 30 and vertex >= 3) or (j == 17 and vertex < 3));
+                const color = if (chevron) hex(0x63243e) else if (tooth or (unit == .hare and whisker)) fawn else c;
+                b.vert(p[k], n[k], color, give);
             }
         }
     }
@@ -557,9 +581,7 @@ fn handle(b: *gfx.Builder, trim: rl.Color, edge: rl.Color) void {
     for ([_]f32{ 0.240, 0.770 }) |y| b.cone(v3(0.173, y, 0), v3(0.189, y, 0), 0.014, 0.010, 8, trim, brass);
 }
 
-fn pencil(b: *gfx.Builder, trim: rl.Color, edge: rl.Color) void {
-    const heel = v3(-0.117, 0.391, -0.118);
-    const top = v3(-0.142, 0.653, -0.096);
+fn pencil(b: *gfx.Builder, heel: m.Vec3, top: m.Vec3) void {
     const lacquer = hex(0xe6a743);
     const point = m.mix(heel, top, -0.103);
     const rubber = hex(0xb94639);
@@ -568,6 +590,12 @@ fn pencil(b: *gfx.Builder, trim: rl.Color, edge: rl.Color) void {
     b.cone(point, m.mix(heel, top, -0.14), 0.004, 0.0017, 6, sole, sole);
     b.cone(top, m.mix(top, heel, 0.070), 0.016, 0.016, 6, linen, linen);
     b.cone(top, m.mix(top, heel, -0.073), 0.013, 0.012, 6, rubber, rubber);
+}
+
+fn pencilLoops(b: *gfx.Builder, trim: rl.Color, edge: rl.Color) void {
+    const heel = v3(-0.117, 0.391, -0.118);
+    const top = v3(-0.142, 0.653, -0.096);
+    pencil(b, heel, top);
     for ([_]f32{ 0.23, 0.73 }) |t| {
         const p = m.mix(heel, top, t + 0.046);
         b.cone(m.mix(heel, top, t - 0.046), p, 0.028, 0.028, 8, trim, trim);
@@ -583,7 +611,7 @@ fn satchel(b: *gfx.Builder) void {
     const hide = hex(0x975338);
     const dark = hex(0x372136);
     handle(b, trim, edge);
-    pencil(b, trim, edge);
+    pencilLoops(b, trim, edge);
     const Seam = struct { f32, f32, rl.Color };
     const shell = [_]Seam{
         .{ 0, 0.149, trim },        .{ 0.014, 0.164, trim }, .{ 0.051, 0.164, edge },
@@ -651,13 +679,37 @@ fn satchel(b: *gfx.Builder) void {
     }
 }
 
+fn duffle(b: *gfx.Builder) void {
+    garment(b, .coat, &coat, 48);
+    b.role = .hide;
+    for ([_]f32{ 0.241, 0.332 }, [_]f32{ -0.175, -0.181 }) |y, z| {
+        const end = v3(0.048, y, z - 0.010);
+        for ([_]f32{ -1, 1 }) |s| {
+            const start = v3(-0.074, y + 0.012 * s, z + 0.008);
+            const mid = v3(-0.015, y + 0.009 * s, z - 0.005);
+            b.cone(start, mid, 0.006, 0.005, 6, binding, binding);
+            b.cone(mid, end, 0.005, 0.006, 6, binding, binding);
+        }
+        b.box(v3(-0.080, y, z + 0.012), v3(0.017, 0.020, 0.006), 0.28, binding);
+        b.cone(v3(-0.079, y, z + 0.009), v3(-0.079, y, z + 0.002), 0.007, 0.005, 7, leather, brass);
+        b.cone(v3(0.039, y - 0.031, z - 0.010), end, 0.011, 0.013, 8, brass, brass);
+        b.cone(end, v3(0.065, y + 0.027, z - 0.005), 0.013, 0.007, 8, brass, brass);
+    }
+    b.role = .plain;
+    for ([_]f32{ -1, 1 }) |s| {
+        b.box(v3(0.016, 0.161 + 0.026 * s, -0.174), v3(0.042, 0.006, 0.007), 0, brass);
+        b.box(v3(0.016 + 0.041 * s, 0.161, -0.170), v3(0.006, 0.027, 0.010), 0, brass);
+    }
+    b.cone(v3(0.018, 0.161, -0.175), v3(0.063, 0.161, -0.180), 0.006, 0.004, 6, brass, brass);
+}
+
 pub fn mesh(unit: gfx.Unit) rl.Mesh {
     var b = gfx.Builder{};
     b.role = switch (unit) {
         .greatcoat, .pea_coat, .cuff, .flat_cap => .wool,
         .shawl => .scarf,
-        .coat, .hood, .sleeve, .mantle => .wool,
-        .boot, .glove, .satchel, .strap => .hide,
+        .coat, .hood, .upper_sleeve, .sleeve, .gaiter, .mantle => .wool,
+        .boot, .glove, .left_glove, .right_glove, .satchel, .strap => .hide,
         else => .plain,
     };
     const white = rl.Color.white;
@@ -667,7 +719,7 @@ pub fn mesh(unit: gfx.Unit) rl.Mesh {
         .strap => strap(&b),
         .satchel => satchel(&b),
         .horn, .stub => antler(&b, unit == .stub),
-        .coat => garment(&b, unit, &coat, 48),
+        .coat => duffle(&b),
         .boot => laceBoot(&b),
         .mantle => {
             garment(&b, unit, &mantle, 40);
@@ -690,6 +742,7 @@ pub fn mesh(unit: gfx.Unit) rl.Mesh {
             paint(&b, 0, 10 * 24 * 6, linen);
             paint(&b, 10 * 24 * 6, 4 * 24 * 6, quill);
             paint(&b, 14 * 24 * 6, 2 * 24 * 6, linen);
+            pencil(&b, v3(-0.136, -0.067, 0.260), v3(-0.128, 0.072, -0.006));
         },
         .bill => {
             b.sheet(12, 16, bill, white);
@@ -703,13 +756,47 @@ pub fn mesh(unit: gfx.Unit) rl.Mesh {
         },
         .feather => plume(&b),
         .leaf => b.sheet(8, 10, leaf, white),
-        .sleeve => garment(&b, .sleeve, &sleeve, 16),
+        .upper_sleeve => garment(&b, unit, &upper_sleeve, 20),
+        .sleeve => garment(&b, unit, &sleeve, 20),
+        .gaiter => garment(&b, unit, &gaiter, 16),
         .glove => glove(&b),
+        .left_glove, .right_glove => relaxedGlove(&b, unit),
         .shawl => scarf(&b),
         else => unreachable,
     }
     return b.mesh();
 }
+
+const gaiter = [_]Ring{
+    .{ -0.063, 0.052, 0.051, 0, sole },
+    .{ 0.172, 0.061, 0.056, 0, hex(0x442638) },
+    .{ 0.217, 0.070, 0.070, -0.002, hex(0x623242) },
+    .{ 0.354, 0.071, 0.072, -0.002, hex(0x442638) },
+    .{ 0.391, 0.065, 0.068, -0.004, sole },
+    .{ 0.506, 0.066, 0.070, -0.006, sole },
+    .{ 0.708, 0.070, 0.070, -0.008, sole },
+    .{ 0.840, 0.065, 0.068, -0.003, hex(night) },
+    .{ 1.000, 0.064, 0.067, 0, hex(night) },
+    .{ 1.160, 0.055, 0.059, 0.001, hex(night) },
+    .{ 1.242, 0.032, 0.037, 0, hex(night) },
+    .{ 1.284, 0.005, 0.005, 0, hex(night) },
+};
+
+const upper_sleeve = [_]Ring{
+    .{ -0.310, 0.017, 0.016, 0, plum },
+    .{ -0.246, 0.063, 0.064, 0, plum },
+    .{ -0.123, 0.093, 0.094, 0, plum },
+    .{ 0.018, 0.103, 0.103, 0, plum },
+    .{ 0.208, 0.102, 0.102, 0.001, plum },
+    .{ 0.501, 0.088, 0.092, 0.004, plum },
+    .{ 0.629, 0.095, 0.094, 0.004, plum },
+    .{ 0.696, 0.090, 0.089, 0.006, hex(0x68354e) },
+    .{ 0.734, 0.085, 0.085, 0.008, plum },
+    .{ 0.801, 0.091, 0.086, 0.007, plum },
+    .{ 0.950, 0.087, 0.082, 0.003, plum },
+    .{ 1.091, 0.066, 0.064, 0, plum },
+    .{ 1.187, 0.020, 0.020, 0, plum },
+};
 
 const sleeve = [_]Ring{
     .{ -0.330, 0.009, 0.009, 0, plum },
@@ -717,11 +804,13 @@ const sleeve = [_]Ring{
     .{ -0.242, 0.069, 0.069, 0, plum },
     .{ -0.143, 0.090, 0.090, 0, plum },
     .{ -0.020, 0.099, 0.099, 0, plum },
-    .{ 0.164, 0.095, 0.095, 0, plum },
-    .{ 0.235, 0.091, 0.091, 0, plum },
-    .{ 0.511, 0.109, 0.109, 0, plum },
-    .{ 0.570, 0.100, 0.100, 0, sole },
-    .{ 0.585, 0.106, 0.106, 0, binding },
+    .{ 0.146, 0.097, 0.096, 0.003, plum },
+    .{ 0.240, 0.090, 0.094, 0.006, plum },
+    .{ 0.401, 0.094, 0.103, 0.006, plum },
+    .{ 0.492, 0.105, 0.108, 0.004, plum },
+    .{ 0.540, 0.097, 0.098, 0.004, sole },
+    .{ 0.566, 0.098, 0.096, 0.002, binding },
+    .{ 0.585, 0.108, 0.108, 0, binding },
     .{ 0.661, 0.104, 0.104, 0, hex(0xc47b47) },
     .{ 0.706, 0.103, 0.103, 0, binding },
     .{ 0.774, 0.101, 0.101, 0, sole },
@@ -864,6 +953,48 @@ fn laceBoot(b: *gfx.Builder) void {
     }
 }
 
+fn finger(b: *gfx.Builder, start: m.Vec3, bend: m.Vec3, tip: m.Vec3, radius: f32, dye: rl.Color) void {
+    const center = [_]m.Vec3{ start, bend, m.mix(bend, tip, 0.69), m.mix(bend, tip, 0.94), tip };
+    const radii = [_]f32{ 1.14, 1, 0.88, 0.69, 0.39 };
+    const sides = 8;
+    var prev: [sides]m.Vec3 = undefined;
+    for (center, radii, 0..) |at, scale, i| {
+        const axis = m.norm(m.sub(center[@min(i + 1, center.len - 1)], center[i -| 1]));
+        const x = m.norm(m.cross(axis, v3(0, 0, 1)));
+        const z = m.cross(x, axis);
+        var row: [sides]m.Vec3 = undefined;
+        for (&row, 0..) |*p, j| {
+            const a = std.math.tau * @as(f32, @floatFromInt(j)) / sides;
+            p.* = m.mad(m.mad(at, x, scale * radius * @cos(a)), z, scale * radius * @sin(a));
+        }
+        for (0..sides) |j| {
+            const k = (j + 1) % sides;
+            if (i == 0) b.tri(.{ at, row[j], row[k] }, leather) else b.quad(.{ prev[j], row[j], row[k], prev[k] }, dye);
+            if (i + 1 == center.len) b.tri(.{ at, row[k], row[j] }, leather);
+        }
+        prev = row;
+    }
+}
+
+fn relaxedGlove(b: *gfx.Builder, unit: gfx.Unit) void {
+    const inside: f32 = if (unit == .left_glove) 1 else -1;
+    const hide = hex(0xb46a3e);
+    garment(b, unit, &.{
+        .{ -0.064, 0.041, 0.040, 0, leather },
+        .{ -0.051, 0.050, 0.052, 0, leather },
+        .{ -0.041, 0.050, 0.057, 0, hide },
+        .{ -0.014, 0.046, 0.068, 0, hide },
+        .{ 0.015, 0.038, 0.070, -0.002, hide },
+        .{ 0.035, 0.027, 0.060, -0.002, leather },
+    }, 16);
+    for ([_]f32{ 0.076, 0.098, 0.106, 0.096 }, 0..) |length, i| {
+        const z = -0.047 + 0.031 * @as(f32, @floatFromInt(i));
+        const curl = inside * (0.042 - 0.25 * z);
+        finger(b, v3(-0.006 * inside, 0.009, z), v3(0, length * 0.68, 1.08 * z), v3(curl, length, z), 0.018, hide);
+    }
+    finger(b, v3(0.013 * inside, -0.036, 0.036), v3(0.037 * inside, 0.001, 0.067), v3(0.064 * inside, 0.042, 0.060), 0.024, hex(0xc47b47));
+}
+
 fn glove(b: *gfx.Builder) void {
     const hide = hex(0xb46a3e);
     const knuckle = hex(0xca844d);
@@ -927,13 +1058,17 @@ test "wind bends the loose ends and leaves the collar, hood opening and quill ro
 test "the broken horn, tailored clothes, satchel and plumes keep outward-facing normals" {
     var b = gfx.Builder{};
     defer b.deinit();
-    garment(&b, .coat, &coat, 48);
+    duffle(&b);
     garment(&b, .hood, &hood, hood_panels);
     antler(&b, true);
     laceBoot(&b);
     scarf(&b);
-    garment(&b, .sleeve, &sleeve, 16);
+    garment(&b, .gaiter, &gaiter, 16);
+    garment(&b, .upper_sleeve, &upper_sleeve, 20);
+    garment(&b, .sleeve, &sleeve, 20);
     glove(&b);
+    relaxedGlove(&b, .left_glove);
+    relaxedGlove(&b, .right_glove);
     strap(&b);
     satchel(&b);
     garment(&b, .mantle, &mantle, 40);

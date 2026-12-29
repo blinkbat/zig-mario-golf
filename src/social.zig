@@ -1,4 +1,5 @@
 const talk = @import("talk.zig");
+const courses = @import("courses.zig");
 const Tone = talk.Tone;
 const Line = talk.Line;
 const Script = talk.Script;
@@ -11,7 +12,7 @@ pub const Member = enum(u8) {
         return if (who == .bram) "Bram" else "Nell";
     }
     pub fn course(who: Member) usize {
-        return if (who == .bram) 1 else 2;
+        return @intFromEnum(@as(courses.Course, if (who == .bram) .bellwater else .vesper_hill));
     }
 };
 

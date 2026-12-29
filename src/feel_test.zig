@@ -147,7 +147,7 @@ fn settle(p: *Play) !void {
     return error.NeverSettled;
 }
 fn begin(g: *const ground.Ground, who: *golfer.Golfer, powers: *u8) Play {
-    var p = Play.init(g, who, .greenhorn, powers, 3);
+    var p = Play.init(g, who, powers, 3);
     p.phase = .aim;
     p.wind = m.zero3;
     return p;

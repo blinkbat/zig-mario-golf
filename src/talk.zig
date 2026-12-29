@@ -41,9 +41,7 @@ pub const Script = struct {
     }
 };
 
-/// Stands for whatever Odette has decided to call you.
-pub const nick_mark = "{}";
-pub const longest = 160;
+const longest = 160;
 const letters_per_second = 46;
 const linger = 1.5;
 const leading = 1.25;
@@ -51,7 +49,6 @@ const leading = 1.25;
 pub const Talk = struct {
     who: ?Line = null,
     script: Script,
-    nick: Line = "",
     /// Moves on by itself once read.
     passing: bool = false,
     line: usize = 0,
@@ -68,17 +65,12 @@ pub const Talk = struct {
         return t.follow orelse &t.script;
     }
 
-    pub fn words(t: *const Talk, buf: *[longest]u8) Line {
+    pub fn words(t: *const Talk) Line {
         const s = t.current();
-        const raw = if (t.answer) |i| s.replies[i].back else s.lines[t.line];
-        const n = std.mem.replacementSize(u8, raw, nick_mark, t.nick);
-        _ = std.mem.replace(u8, raw, nick_mark, t.nick, buf);
-        buf[n] = 0;
-        return buf[0..n :0];
+        return if (t.answer) |i| s.replies[i].back else s.lines[t.line];
     }
     fn full(t: *const Talk) f32 {
-        var buf: [longest]u8 = undefined;
-        return @floatFromInt(t.words(&buf).len);
+        return @floatFromInt(t.words().len);
     }
     fn last(t: *const Talk) bool {
         return t.answer != null or t.line + 1 == t.current().lines.len;
@@ -137,8 +129,7 @@ pub const Talk = struct {
 
     /// How far the bill opens and the head dips on the letter being spoken.
     fn voice(t: *const Talk) [2]f32 {
-        var buf: [longest]u8 = undefined;
-        const line = t.words(&buf);
+        const line = t.words();
         const at: usize = @intFromFloat(t.shown);
         if (at >= line.len) return .{ 0, 0 };
         const chew = t.shown * 0.77 + 0.61 * @sin(t.shown * 0.3);
@@ -152,8 +143,7 @@ pub const Talk = struct {
     const text_size = 28;
     const row = 37;
     pub fn draw(t: *const Talk, time: f32) void {
-        var buf: [longest]u8 = undefined;
-        const line = t.words(&buf);
+        const line = t.words();
         const asked = t.asking();
         const rows = wrap(line, null, 0, 0, box - 68, text_size);
         const choices: f32 = if (asked) @floatFromInt(t.current().replies.len) else 0;
@@ -183,7 +173,7 @@ pub const Talk = struct {
     }
 };
 
-/// Turns Odette toward whatever she is attending to and lets her speak.
+/// Turns someone toward whatever they are attending to and lets them speak.
 pub fn animate(pose: *figure.Speech, to: m.Vec3, face: f32, focus: f32, said: ?*const Talk, air: figure.Air, dt: f32) void {
     const voice: [2]f32 = if (said) |t| t.voice() else .{ 0, 0 };
     pose.face(m.wrapPi(m.yawOf(to) - face) * focus, dt);
@@ -218,8 +208,8 @@ fn press(a: @import("input.zig").Action) Input {
 }
 
 test "a question waits for its answer, gives the reply that was picked and then gets the last word" {
-    const script = Script{ .lines = &.{ "One.", "Two?" }, .replies = &.{ .{ .tone = .brag, .say = "Yes", .back = "Hello, {}." }, .{ .tone = .shrug, .say = "No", .back = "Oh." } } };
-    var t = Talk{ .script = script, .nick = "You", .passing = true };
+    const script = Script{ .lines = &.{ "One.", "Two?" }, .replies = &.{ .{ .tone = .brag, .say = "Yes", .back = "Hello." }, .{ .tone = .shrug, .say = "No", .back = "Oh." } } };
+    var t = Talk{ .script = script, .passing = true };
     for (0..600) |_| try std.testing.expect(t.update(1.0 / 60.0, .{}) == null);
     try std.testing.expect(t.asking());
     var down = Input{};
@@ -230,8 +220,7 @@ test "a question waits for its answer, gives the reply that was picked and then 
     try std.testing.expectEqual(@as(usize, 0), t.pick);
     try std.testing.expect(t.update(0, press(.a)) == null);
     try std.testing.expectEqual(Tone.brag, t.tone().?);
-    var buf: [longest]u8 = undefined;
-    try std.testing.expectEqualStrings("Hello, You.", t.words(&buf));
+    try std.testing.expectEqualStrings("Hello.", t.words());
     _ = t.update(0, press(.a));
     try std.testing.expectEqual(@as(?usize, 0), t.update(0, press(.a)).?.reply);
 }
@@ -263,13 +252,12 @@ test "a follow-up hears its own answer but the first choice still drives the vis
     for (0..7) |_| try std.testing.expect(t.update(0, press(.a)) == null);
     try std.testing.expect(t.asking());
     try std.testing.expectEqual(@as(usize, 0), t.pick);
-    var buf: [longest]u8 = undefined;
-    try std.testing.expectEqualStrings("Tea?", t.words(&buf));
+    try std.testing.expectEqualStrings("Tea?", t.words());
     var skipped = t;
     try std.testing.expectEqual(@as(?usize, 1), skipped.update(0, press(.b)).?.reply);
     try std.testing.expect(t.update(0, press(.a)) == null);
     try std.testing.expectEqual(Tone.shrug, t.tone().?);
-    try std.testing.expectEqualStrings("I'll get the kettle.", t.words(&buf));
+    try std.testing.expectEqualStrings("I'll get the kettle.", t.words());
     try std.testing.expect(t.update(0, press(.a)) == null);
     try std.testing.expectEqual(@as(?usize, 1), t.update(0, press(.a)).?.reply);
 }

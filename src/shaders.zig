@@ -1,12 +1,13 @@
 /// Vertex texcoord.x is how far the wind moves a point. texcoord.y is a `gfx.Role`.
-const sway =
+const swell = @import("drape.zig").swell;
+const sway = std.fmt.comptimePrint("#define SWELL_RATE {d}\n#define SWELL_QUICKEN {d}\n#define SWELL_DRIFT {d}\n", .{ swell.rate, swell.quicken, swell.drift }) ++
     \\uniform float time;
     \\uniform vec3 breeze;
     \\vec3 gust(vec3 world){
     \\  float speed = length(breeze);
     \\  vec3 along = breeze/max(speed, 0.1);
     \\  vec3 across = vec3(-along.z, 0.0, along.x);
-    \\  float a = time*(0.67 + 0.085*speed) - dot(world,along)*0.22;
+    \\  float a = time*(SWELL_RATE + SWELL_QUICKEN*speed) - dot(world,along)*SWELL_DRIFT;
     \\  float flutter = 2.3*a + dot(world, across)*0.28;
     \\  return min(speed/6.0,1.25)*(along*(0.46 + 0.72*sin(a) + 0.26*sin(flutter)) + across*0.23*cos(flutter));
     \\}
@@ -283,10 +284,11 @@ pub const scene_fs: [:0]const u8 = common ++ "\n" ++ tags("ROLE_", Role) ++ tags
     \\  float close = 1.0-smoothstep(0.018,0.084,length(fwidth(cloth)));
     \\  return mix(dye,PAPER,mark*close);
     \\}
-    \\vec3 groundColor(vec2 p){
+    \\vec3 groundColor(vec2 p, out float sand){
     \\  vec2 uv = (p - extent.xy + 0.5)/extent.zw;
     \\  vec4 a = texture(fieldA, uv);
     \\  vec4 b = texture(fieldB, uv);
+    \\  sand = 1.0-crisp(0.0,a.z);
     \\  float broad = vnoise(p*0.055 + 3.0), mid = vnoise(p*0.21), small = vnoise(p*0.62);
     \\  vec2 rake = vec2(p.x+0.35*p.y, p.y-0.18*p.x);
     \\  float drag = vnoise(rake*vec2(0.41,2.12)+mid*1.3);
@@ -294,6 +296,10 @@ pub const scene_fs: [:0]const u8 = common ++ "\n" ++ tags("ROLE_", Role) ++ tags
     \\  vec3 c = mix(ROUGH, mix(ROUGH, FAIRWAY, 0.21), crisp(0.56, 0.42*broad + 0.58*nap));
     \\  vec3 deep = mix(DEEP, mix(DEEP, ROUGH, 0.38), crisp(0.55, 0.50*vnoise(p*0.09 + 13.0) + 0.24*nap + 0.26*small));
     \\  c = mix(c, deep, crisp(ROUGH_WIDTH, min(a.x, a.y + GREEN_OFFSET)));
+    \\  float bed = 0.53*nap + 0.47*vnoise(p*vec2(0.13,0.23)+4.6);
+    \\  float wood = crisp(ROUGH_WIDTH+3.0,min(a.x,a.y+GREEN_OFFSET))*crisp(1.1,b.z)*crisp(1.3,b.x);
+    \\  c = mix(c,mix(BARK,PATH,0.38),wood*crisp(0.62,bed)*0.47);
+    \\  c = mix(c,PATH,wood*crisp(0.69,bed)*0.42);
     \\  c = mix(c, mix(PATH, ROUGH, 0.42), 0.43*crisp(0.74,nap));
     \\  vec3 fair = mix(FAIRWAY, mix(FAIRWAY, GREEN, 0.26), crisp(0.0, sin(p.y*0.349)));
     \\  c = mix(c, fair, 1.0 - crisp(0.0, a.x));
@@ -314,11 +320,17 @@ pub const scene_fs: [:0]const u8 = common ++ "\n" ++ tags("ROLE_", Role) ++ tags
     \\  c = mix(c, mix(FAIRWAY, GREEN, 0.30), 1.0 - crisp(FRINGE, a.y));
     \\  c = mix(c, mix(GREEN, mix(GREEN, PAPER, 0.11), crisp(0.0, sin(p.x*0.7)*sin(p.y*0.7))), 1.0 - crisp(0.0, a.y));
     \\  c = mix(c, mix(SAND, BARK, 0.45), 1.0 - crisp(0.28, a.z));
-    \\  c = mix(c, mix(SAND, BARK, 0.18), 1.0 - crisp(0.0, a.z));
-    \\  c = mix(c, SAND, 1.0 - crisp(-0.7 - 0.5*small, a.z));
-    \\  c = mix(c, mix(SAND, PAPER, 0.35), (1.0 - crisp(-1.3, a.z))*(1.0 - crisp(0.10, abs(fract((p.x*0.5 + p.y + 1.1*sin(p.x*0.8))*0.55) - 0.5)))*0.8);
-    \\  c = mix(c, mix(PATH, SAND, 0.35), 1.0 - crisp(1.0 + 0.9*mid, a.w));
-    \\  c = mix(c, mix(PATH, WATER, 0.35), 1.0 - crisp(0.45 + 0.5*mid, a.w));
+    \\  c = mix(c, mix(SAND, BARK, 0.23), sand);
+    \\  c = mix(c, mix(SAND, BARK, 0.11), 1.0-crisp(-0.43-0.47*nap,a.z));
+    \\  c = mix(c, SAND, 1.0-crisp(-1.17-0.53*small,a.z));
+    \\  float comb = 3.2*a.z + 0.25*mid;
+    \\  float rakeLine = 1.0-crisp(0.10,abs(fract(comb)-0.5));
+    \\  rakeLine *= (1.0-smoothstep(0.08,0.45,fwidth(comb)))*crisp(0.38,0.45*small+0.55*drag);
+    \\  c = mix(c, PAPER, 0.32*rakeLine*(1.0-crisp(-0.74,a.z))*crisp(-3.6,a.z));
+    \\  float bank = a.w + 0.71*(nap-0.5) + 0.21*(drag-0.5);
+    \\  c = mix(c, mix(PATH, ROUGH, 0.48), 1.0 - crisp(1.32 + 1.1*mid, bank));
+    \\  c = mix(c, mix(PATH, SAND, 0.21), 1.0 - crisp(0.88 + 0.9*mid, bank));
+    \\  c = mix(c, mix(PATH, WATER, 0.35), 1.0 - crisp(0.45 + 0.5*mid, bank));
     \\  // Dry horizontal strokes in the turf and short flecks of aggregate along the path.
     \\  vec2 brush = vec2(p.x + 0.18*p.y, p.y - 0.12*p.x);
     \\  float chop = vnoise(brush*vec2(2.3,12.0) + 1.3*small);
@@ -341,7 +353,8 @@ pub const scene_fs: [:0]const u8 = common ++ "\n" ++ tags("ROLE_", Role) ++ tags
     \\  float glow = 1.0 - col.a*colDiffuse.a;
     \\  bool leafy = role == ROLE_LEAF;
     \\  vec3 c;
-    \\  if (mode == MODE_GROUND) c = groundColor(pos.xz);
+    \\  float sand = 0.0;
+    \\  if (mode == MODE_GROUND) c = groundColor(pos.xz, sand);
     \\  else if (mode == MODE_WATER) c = WATER;
     \\  else {
     \\    c = role == ROLE_BARK ? BARK*(0.7 + 0.6*col.r) : role == ROLE_STONE ? STONE*(0.7 + 0.6*col.r) : col.rgb*colDiffuse.rgb;
@@ -367,49 +380,57 @@ pub const scene_fs: [:0]const u8 = common ++ "\n" ++ tags("ROLE_", Role) ++ tags
     \\    float scale = 1.0-smoothstep(0.04,0.17,length(fwidth(branch)));
     \\    float tips = 0.62*vnoise(branch*vec2(2.8,6.4)) + 0.38*vnoise(branch*vec2(5.6,15.0));
     \\    incidence += scale*0.34*(tips-0.5);
-    \\    c = mix(c,ORB,0.085*scale*crisp(0.72,tips));
+    \\    c = mix(c,ORB,0.135*scale*crisp(0.70,tips));
     \\    c = mix(c,INK,0.085*scale*crisp(0.77,1.0-tips));
     \\  }
     \\  float lean = 1.0 + 2.5*(1.0 - max(incidence, 0.0));
     \\  float canopy = tap(farShadow, farVP, pos + n*0.11, 0.00023*lean);
     \\  float contact = tap(nearShadow, nearVP, mode == MODE_GROUND ? pos : pos + n*0.009, mode == MODE_GROUND ? 0.000015 : 0.000105*lean);
     \\  float shadow = max(canopy, contact);
-    \\  float lit = crisp(mode == MODE_GROUND ? 0.10 : 0.06, incidence)*(1.0 - shadow);
+    \\  float lit = crisp(mode == MODE_GROUND ? 0.10-0.12*sand : 0.06, incidence)*(1.0 - shadow);
     \\  if (role == ROLE_GRASS) lit = 1.0 - shadow;
     \\  if (role == ROLE_PENNANT) lit = crisp(0.83, abs(incidence))*(1.0-canopy);
     \\  bool leather = role == ROLE_HIDE;
     \\  bool wool = role == ROLE_WOOL || role == ROLE_SCARF;
     \\  if (mode == MODE_PROPS && (wool || role == ROLE_TIMBER || role == ROLE_STONE || leather)){
     \\    vec2 brush = vec2(weave.x + 0.68*weave.z, weave.y - 0.21*weave.z + 0.16*weave.x);
-    \\    if (wool) brush = vec2(weave.x + 0.46*weave.z, weave.y - 0.29*weave.x + 0.18*weave.z)*vec2(17.0, 77.0);
-    \\    if (leather) brush *= vec2(52.0, 35.0);
-    \\    if (role == ROLE_TIMBER) brush *= vec2(1.8, 14.0);
-    \\    if (role == ROLE_STONE) brush *= vec2(0.47, 0.28);
+    \\    if (wool) {
+    \\      float fold = abs(fract(brush.x*7.5)-0.5);
+    \\      brush = vec2(brush.x*31.0, brush.y*96.0+fold*7.0);
+    \\    }
+    \\    if (leather) brush *= vec2(61.0, 42.0);
+    \\    if (role == ROLE_TIMBER) {
+    \\      brush = vec2(weave.x+0.42*weave.y, weave.y+0.37*weave.z);
+    \\      brush *= vec2(1.65,19.0);
+    \\    }
+    \\    if (role == ROLE_STONE) brush *= vec2(1.72, 3.4);
     \\    float strength = (1.0-smoothstep(0.32, 1.1, length(fwidth(brush))))*(1.0-glow);
+    \\    if (role == ROLE_TIMBER || role == ROLE_STONE) strength *= 0.59;
+    \\    if (wool) strength *= 0.80;
     \\    float drag = vnoise(brush + 1.7*vnoise(brush*vec2(0.68,0.09)));
     \\    float mark = 0.74*drag + 0.26*vnoise(brush*2.2);
-    \\    c = mix(c, PAPER, (leather ? 0.085 : 0.059)*strength*crisp(0.74,mark));
-    \\    c = mix(c, INK, 0.080*strength*crisp(0.76,1.0-mark));
+    \\    c = mix(c, PAPER, (leather ? 0.112 : 0.078)*strength*crisp(0.713,mark));
+    \\    c = mix(c, INK, 0.125*strength*crisp(0.73,1.0-mark));
     \\  }
     \\  // Cooler reflected light on the shadow side, warm cuts on the sunward edge.
     \\  vec3 shade = mix(c*SHADE, INK, 0.13);
     \\  if (mode == MODE_GROUND || role == ROLE_GRASS) {
     \\    shade = mix(shade, mix(INK,SHADE,0.43),0.31);
     \\  } else if (inked > 0.5) {
-    \\    shade += mix(SHADE*0.090, vec3(0.091,0.073,0.155),crisp(0.26,n.y));
+    \\    shade += mix(SHADE*0.065, SHADE*vec3(0.20,0.165,0.26),crisp(0.31,n.y));
     \\  } else {
     \\    shade += vec3(0.027,0.021,0.05)*crisp(0.1,n.y);
     \\  }
     \\  vec3 o = mix(shade, c, lit);
     \\  float grazing = 1.0-clamp(dot(n,view),0.0,1.0);
     \\  if (mode == MODE_PROPS && inked > 0.5){
-    \\    float rim = crisp(0.67, grazing + 0.21*incidence)*crisp(-0.38, incidence)*(1.0-shadow);
-    \\    float bounce = crisp(0.86,grazing)*crisp(0.19,n.y)*(1.0-lit);
+    \\    float rim = crisp(0.63, grazing + 0.23*incidence)*crisp(-0.38, incidence)*(1.0-shadow);
+    \\    float bounce = crisp(0.76,grazing)*crisp(0.10,n.y)*(1.0-lit);
     \\    if (leather) {
     \\      float polish = dot(n, normalize(lightDir+view));
     \\      rim = max(rim,crisp(0.958,polish)*crisp(0.33,grazing)*lit);
     \\    }
-    \\    o = mix(o, mix(c, ORB, leather ? 0.43 : 0.60), max(bounce*0.39,rim*0.84));
+    \\    o = mix(o, mix(c, ORB, leather ? 0.53 : 0.68), max(bounce*0.45,rim*0.86));
     \\  }
     \\  // One flat gleam where the light meets the outline.
     \\  if (mode == MODE_PROPS && role != ROLE_GRASS && inked < 0.5) o = mix(o, mix(c, ORB, 0.42), 0.75*crisp(leafy ? 0.80 : 0.68, incidence*(1.05 - max(dot(n, view), 0.0)*0.45))*lit);
@@ -428,6 +449,11 @@ pub const scene_fs: [:0]const u8 = common ++ "\n" ++ tags("ROLE_", Role) ++ tags
     \\    glass *= step(0.045,abs(fract(uv.x+0.5)-0.5))*step(0.04,abs(uv.y-0.28));
     \\    warm = max(warm, lamps[1].w*glass*step(0.02,dot(n,vec3(0.49,0.5,-1.0))));
     \\    o = mix(o,c,inked > 0.5 ? 0.18 : 0.35);
+    \\    if (inked > 0.5) {
+    \\      float key = dot(n,normalize(d < 3.9 ? fire : -pane));
+    \\      float edge = crisp(0.55,grazing+0.32*key)*crisp(0.07,key);
+    \\      o = mix(o,mix(c,ORB,0.69),edge*0.84);
+    \\    }
     \\  } else for (int i = 0; i < lampCount; i++){
     \\    vec3 to = lamps[i].xyz - pos;
     \\    float d = length(to) + 0.25*sin(time*3.0 + float(i)*2.0);
@@ -468,8 +494,8 @@ pub const scene_fs: [:0]const u8 = common ++ "\n" ++ tags("ROLE_", Role) ++ tags
     \\  o = mix(o, c, glow);
     \\  float t = 1.0 - exp(-max(far - 45.0, 0.0)*0.0017);
     \\  if (leafy || role == ROLE_BARK || role == ROLE_BIRCH) {
-    \\    float distanceInk = smoothstep(18.0,106.0,far)*0.18 + smoothstep(100.0,285.0,far)*0.09;
-    \\    o = mix(o, mix(SKY_LOW,SHADE,0.58),distanceInk*(1.0-2.0*min(0.5,glow)));
+    \\    float distanceInk = smoothstep(17.0,88.0,far)*0.28 + smoothstep(91.0,285.0,far)*0.10;
+    \\    o = mix(o, mix(SKY_LOW,SHADE,0.48),distanceInk*(1.0-2.0*min(0.5,glow)));
     \\  }
     \\  float veil = mist*smoothstep(9.0,47.0,far)*(1.0 - smoothstep(55.0,160.0,far));
     \\  o = mix(o, mix(SHADE,SKY_LOW,0.42),veil*0.51*(1.0-glow));
@@ -565,18 +591,28 @@ pub const finish_fs: [:0]const u8 = noise ++ "\n" ++ palette ++
     \\                   + texture(colors,uv+vec2(stepUV.x,-stepUV.y)) + texture(colors,uv+vec2(-stepUV.x,stepUV.y)));
     \\  vec3 c = here.rgb;
     \\  float centerDepth = raw(p);
+    \\  vec2 size = vec2(textureSize(depths,0));
     \\  float w = 1.0 - centerDepth, border = 0.0, fold = 0.0;
-    \\  float r = unit*1.36;
+    \\  float r = unit*1.30;
     \\  for (int i = 0; i < 8; i++){
     \\    vec2 o = vec2(cos(float(i)*0.7854), sin(float(i)*0.7854))*r;
     \\    float near = texture(colors, (p + o)/resolution).a;
     \\    float d = 1.0 - raw(p + o);
     \\    float rise = (d-w)/max(w,1e-6);
     \\    float weight = 1.0-0.40*smoothstep(7.0,33.0,yards(1.0-d));
-    \\    border = max(border, weight*near*step(-0.01,rise));
-    \\    fold = max(fold,near*smoothstep(0.013,0.035,rise));
+    \\    border = max(border, weight*near*(1.0-smoothstep(0.93,1.0,near)*step(rise,-0.01)));
+    \\    if (here.a > 0.0 && near > 0.0) {
+    \\      vec2 cell = clamp((p+o)/resolution*size-0.5, vec2(0.0), size-1.0);
+    \\      ivec2 corner = ivec2(min(floor(cell),size-2.0));
+    \\      vec4 depth = vec4(texelFetch(depths,corner,0).r,texelFetchOffset(depths,corner,0,ivec2(1,0)).r,
+    \\                        texelFetchOffset(depths,corner,0,ivec2(0,1)).r,texelFetchOffset(depths,corner,0,ivec2(1,1)).r);
+    \\      vec4 edge = smoothstep(vec4(0.014),vec4(0.036),(centerDepth-depth)/max(w,1e-6));
+    \\      vec2 f = cell-vec2(corner);
+    \\      vec2 rows = mix(edge.xz,edge.yw,f.x);
+    \\      fold = max(fold,near*mix(rows.x,rows.y,f.y));
+    \\    }
     \\  }
-    \\  float line = mix(border,0.78*fold,here.a);
+    \\  float line = mix(border,0.72*fold,here.a);
     \\  c = mix(c, INK, line*0.93);
     \\  for (int i = 0; i < haloCount; i++){
     \\    float size = clamp(560.0/halos[i].z, 5.0, 70.0)*(1.0 + 0.04*sin(time*3.0 + float(i)*2.0));

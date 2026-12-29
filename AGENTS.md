@@ -2,7 +2,7 @@
 
 Read [Art rules](docs/ART.md) before changing anything the player sees and [Design](docs/DESIGN.md) before changing anything the player does. [Project and controls](README.md)
 
-This is a vertical slice: one hole and two characters. Make them better before adding more. Ask before adding a hole, a character or a system.
+This is a vertical slice: three courses of three holes, and four characters. Make them better before adding more. Ask before adding a hole, a character or a system.
 
 No Nintendo names, characters, music, maps or images anywhere in the game. [Research](docs/MARIO_GOLF.md) links to them and stops there.
 

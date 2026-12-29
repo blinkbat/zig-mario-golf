@@ -250,7 +250,8 @@ pub const Hub = struct {
                 const azimuth = m.clamp(angle - std.math.copysign(arc, turn), -1.38, 1.38);
                 look = m.add(m.mix(with, h.pos, 0.44), v3(0, if (f.look == .nell) 1.04 else 0.90, 0));
                 const distance: f32 = if (f.look == .nell) 6.2 else 5.35;
-                const dx = m.clamp(@sin(azimuth) * distance, -7.32 - look.x, 7.32 - look.x);
+                const wall = ground.lounge.half - 0.48;
+                const dx = m.clamp(@sin(azimuth) * distance, -wall - look.x, wall - look.x);
                 eye = m.add(look, v3(dx, 0.84, @sqrt(distance * distance - dx * dx)));
             } else {
                 const angle = m.wrapPi(m.yawOf(to_player) - f.face);
@@ -305,7 +306,7 @@ pub const Hub = struct {
         ui.dark(18, 16, 214, 72, 0.80);
         ui.text(.title, ui.print(&buf, "Level {d}", .{p.level}), 34, 24, 26, ui.gold, .left);
         ui.text(.body, ui.print(&buf, "{d:.0}y", .{p.driver()}), 216, 27, 22, ui.cream, .right);
-        ui.bar(32, 58, 186, 18, @as(f32, @floatFromInt(p.xp)) / @as(f32, @floatFromInt(p.goal())), ui.sky);
+        ui.bar(32, 58, 186, 18, p.climb(), ui.sky);
         const right = ui.wide - 200;
         ui.dark(right, 16, 182, 45, 0.82);
         const key = ui.key(input.glyph(.survey), right + 10, 26);
@@ -467,7 +468,7 @@ test "both clubhouse members stay in view from either side of the room" {
                 const forward = m.norm(m.sub(h.cam.target, h.cam.position));
                 const side = m.rightOf(forward);
                 const up = m.cross(side, forward);
-                try std.testing.expect(@abs(h.cam.position.x) < 7.8);
+                try std.testing.expect(@abs(h.cam.position.x) < ground.lounge.half);
                 try std.testing.expect(@abs(m.dot(side, m.sub(h.pos, at))) > 2 * body);
                 for ([_]f32{ 0.8, if (person.look == .nell) 2.7 else 1.92 }) |y| {
                     const v = m.sub(m.add(at, v3(0, y, 0)), h.cam.position);

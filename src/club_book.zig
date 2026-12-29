@@ -7,6 +7,8 @@ const social = @import("social.zig");
 const audio = @import("audio.zig");
 const Line = @import("talk.zig").Line;
 const count = courses.per_course;
+/// Strokes over par at which a full course turns into practice.
+const course_pickup = 6;
 
 pub const Round = struct {
     index: usize = 0,
@@ -23,7 +25,7 @@ pub const Round = struct {
     }
 
     pub fn practiceAt(r: Round) ?i32 {
-        return if (r.more()) 6 - r.total else null;
+        return if (r.more()) course_pickup - r.total else null;
     }
 
     pub fn card(r: *Round, p: *save.Progress, score: i32, holed: bool) void {
@@ -117,7 +119,7 @@ pub const Menu = struct {
             var yards: f32 = 0;
             var par: u32 = 0;
             for (courses.holes[i..][0..if (row == 0) @as(usize, count) else 1]) |h| {
-                yards += @round(std.math.hypot(h.pin[0], h.pin[1]));
+                yards += @round(h.yards());
                 par += h.par;
             }
             ui.text(.title, if (row == 0) "All three holes" else ui.print(&buf, "{d}.   {s}", .{ row, hole.name }), x + 48, y + 13, 27, c, .left);

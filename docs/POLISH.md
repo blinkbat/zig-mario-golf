@@ -1,6 +1,54 @@
 # Greenhorn in late autumn
 
-Open the [comparison gallery](../shots/solstice/index.html) or [watch the 19-second reel](../shots/solstice/motion.mp4). The gallery has 33 before-and-after views and seven new studies. The tree comparisons start after the first lighting changes so the differences in the branches are easier to see. All the pictures come from the game.
+## The last leaves
+
+[Open the gallery](../shots/russet/index.html) for 53 before-and-after views and four new studies. Choose **Split** and drag across the picture. [Watch the reel](../shots/russet/motion.mp4) for the turn, two shutter presses, a drive and two very different finishes. In the gallery player, **Pause at impact** lands on frame 458. Use the arrow keys to step through it.
+
+Start with [a difficult finish](../shots/russet/index.html#regret) at 16.5 seconds. The old fall tipped Greenhorn through the turf. Now the weight shifts onto one boot, a glove rubs the brow and Greenhorn looks up. Odette lowers her bill. Give them a moment before moving on to the eagle.
+
+| Study | What caught the eye | What changed |
+| --- | --- | --- |
+| [Greenhorn](../shots/russet/index.html#portrait-greenhorn) and [the backswing](../shots/russet/index.html#swing-top) | A free hand looked clenched and the sleeves twisted around bent elbows. | The fingers hang loose away from the grip. The cut of each sleeve follows the forearm. Toggles, a split hem and a seam up the hood give the coat a sense of construction. |
+| [The crosswind](../shots/russet/index.html#crosswind) | A scarf end could slip over a club head as the bag swung round. | The cloth now clears four individual heads. Watch the tips trail the shoulder and fall back against the bag. |
+| [Odette](../shots/russet/index.html#portrait-odette), [Bram](../shots/russet/index.html#portrait-bram) and [Nell](../shots/russet/index.html#nell-second) | A second change of direction could leave a speaker facing away. The camera pose held through both exposures. | Each speaker can take another step around a planted foot. Odette carries her pencil in her crest. Bram closes his hands on the stick. Nell supports the lens, reframes and twitches an ear with each click. |
+| [By the fire](../shots/russet/index.html#hearth) and [at the window](../shots/russet/index.html#portrait-nell) | The same hard edge ran across different fabrics and light sources. | Firelight and the window pick out different edges. Fine wool chevrons, mottled leather and timber grain show up close. The setting sun sits among uneven crowns outside. |
+| [Oak](../shots/russet/index.html#boughs-oak), [birch](../shots/russet/index.html#boughs-birch) and [shallows](../shots/russet/index.html#shallows) | Branches changed shape with distance and the pond edge drew a continuous line. | The two tree meshes share the tips of their sprays and how far they bend. Bracken, reeds, folded leaves and broken ripples interrupt the bank. |
+
+### What still needs a play session
+
+1. **Follow a drive through the trees on the target GPU.** Check the ball against the pines as the camera crosses the 75-yard detail threshold. Measure frame times with the extra outline samples and foliage, especially at the smallest playing resolution where fine marks can shimmer.
+2. **Reverse twice in a crosswind.** The shafts still share one collision volume and the scarf checks contact at intervals. Look for a tip catching under a head when the bag swings back.
+3. **Interrupt a turn or a conversation.** Watch the free hand return to the strap and Nell lower the camera halfway through a lift. The open and closed gloves are separate shapes. A visible snap would be a reason to animate the curl between them.
+
+The CPU review used Mesa at 1280 × 720 and covered 138 stills and a 657-frame reel. The local galleries live under `shots/` and stay outside version control.
+
+## Last light at Fernhollow
+
+[Open the gallery](../shots/umber/index.html) for 51 comparisons and six new studies, or [watch the 19-second reel](../shots/umber/motion.mp4). In the gallery, choose **Split** and drag across a still. In the film, choose **Pause at impact** and step through the strike with the arrow keys. All the pictures come from the game.
+
+The strongest moments are small ones. Bram rests his weight on the stick. Nell keeps one eye on the room. After a poor shot, Greenhorn turns the club to the light. The figures keep their broad shapes against the trees, with the finer marks reserved for a closer look.
+
+| Study | What needed attention | What to look for now |
+| --- | --- | --- |
+| [Greenhorn](../shots/umber/index.html#portrait-greenhorn) and [the bag](../shots/umber/index.html#kit) | The rim of the hood and the hand on the strap lost their shape in shadow. | A turned edge frames the face. The thumb wraps the strap. A chipped horn, slanted pockets, worn boots and a short pencil give the outfit a history. |
+| [The last step](../shots/umber/index.html#stride-stop) and [the turn](../shots/umber/index.html#stride-turn) | Both boots could slide into the resting pose. The scarf ends could pass through each other or the clubs. | The loaded boot stays put while the other comes down. A short step gathers the feet. The two strips clear each other and fall back around the bag. |
+| [Odette](../shots/umber/index.html#odette-back), [Bram](../shots/umber/index.html#portrait-bram) and [Nell](../shots/umber/index.html#nell-framing) | Flat wings, a stiff lean and a gap between eye and finder weakened the poses. | Follow the overlapping flight feathers under the mantle, the curve of Bram’s cap above his hands, and Nell’s finger on the shutter as her ear turns away. |
+| [The swing](../shots/umber/index.html#swing-contact) and [the mishit](../shots/umber/index.html#words-inspect) | The scarf crowded the hood during the drive. A change of grip could flip the wrist during the inspection. | The scarf lifts through the turn. On a mishit the wrist rolls steadily as the eyes narrow. |
+| [Clubhouse](../shots/umber/index.html#facade), [booth](../shots/umber/index.html#booth), [bell](../shots/umber/index.html#bell) and [clock](../shots/umber/index.html#clock) | The roof and walls felt bare at walking distance. The brass relief stood clear of the bell in places. | Dormers catch the low sun. Stone arches support the house. The bound edge of the awning moves in the breeze. The relief and crack follow the casting. |
+| [First tee](../shots/umber/index.html#tee1), [Low Tide](../shots/umber/index.html#new-hole-6) and [Quarter To](../shots/umber/index.html#new-hole-9) | Similar skylines made different places feel alike. Empty margins squeezed the hole on the map. | The hills, firs and cloud breaks vary across the nine views. The map frames the playable bends at one scale, with room for the flag and tee. |
+| [Path](../shots/umber/index.html#club) and [bunker](../shots/umber/index.html#bunker) | Even tracks and a sharp patch of shade in the sand drew the eye away from the lie. | Gravel gathers at the verge. Short rake marks follow the lip. The ball and its shadow read cleanly against the sand. |
+
+### Where to spend the next play session
+
+1. **Watch the flight past the treeline.** Follow the ball on Low Tide and Quarter To at normal speed. Look for a lost silhouette, a jump as a tree changes detail, or a shimmer in thin marks. Check frame pacing on the intended GPU. These captures used Mesa on the CPU.
+2. **Reverse direction beside the booth.** Watch the scarf tips as they pass the clubs, then stop and start again. The cloth solver separates cross-sections and treats the bag and shafts as one volume. Individual clubs can still slip between samples.
+3. **Read a difficult lie.** From the edge of the rough on a bend, compare the flag, aim and water on the map with the view down the hole. Check at the smallest playing resolution with a person making the shot.
+
+The release check covered 134 stills and 576 film frames at 1280 × 720. Tests cover planted feet across different stopping phases, scarf clearance through eight turns, wrist continuity, interrupted camera lifts and map coverage on all nine holes.
+
+## Earlier studies
+
+The [previous comparison gallery](../shots/solstice/index.html) and [earlier reel](../shots/solstice/motion.mp4) show the first lighting and tree changes. The tree comparisons start after the lighting changes so the differences in the branches are easier to see.
 
 ## Last light at the club
 
@@ -18,13 +66,13 @@ The scarf uses two independent strips with fixed steps at 120 Hz. Each strip has
 
 The tree test follows triangle connections at matching positions and wind weights across all 24 meshes. The six tree studies pair still air with a 12 mph crosswind. Another test checks the view past the clubhouse roof while the player runs toward it.
 
-### What still merits a close look
+### Findings from the earlier study
 
-1. **Scarf contact.** The body, arm and bag use simple collision shapes. The two ends can cross each other. Check tight turns against the bag rim and the club shafts before adding more collision shapes.
+1. **Scarf contact.** The two ends could cross each other. The latest pass adds separation and extends the bag collision volume up the shafts.
 2. **Woodland at playing speed.** Track one tree while the camera moves between detail levels. The fixed shadow on the ground can separate from moving tips in strong wind. The ball still uses the course's existing trunk and crown collision shapes.
 3. **Hardware playback.** These studies used CPU rendering with Mesa. Check moving silhouettes, frame pacing and the thinnest marks on the intended GPU at playing resolution.
 
-The special capture filter `--shot motion` writes 576 numbered frames at 30 fps under `shots/motion`. The regular still pass includes the tree and character studies.
+The earlier cut ran to 576 frames. The current `--shot motion` capture writes 657 numbered frames at 30 fps under `shots/motion`. The regular still pass includes the tree and character studies.
 
 ## Earlier course reel
 

@@ -49,7 +49,7 @@ test "the golfer follows the next lie and holds the finish as the camera moves" 
     defer g.deinit();
     var who = golfer.Golfer{};
     var powers: u8 = powers_per_round;
-    var p = Play.init(&g, &who, .greenhorn, &powers, 0);
+    var p = Play.init(&g, &who, &powers, 0);
     p.phase = .settle;
     p.ball.pos = g.seat(9, -204);
     const tee = p.actorFrame();
@@ -74,7 +74,7 @@ test "fine shadows follow the ball until it is time to talk about it" {
     defer g.deinit();
     var who = golfer.Golfer{};
     var powers: u8 = powers_per_round;
-    var p = Play.init(&g, &who, .greenhorn, &powers, 0);
+    var p = Play.init(&g, &who, &powers, 0);
     p.ball.pos = g.seat(9, -204);
     for ([_]Phase{ .flight, .settle }) |phase| {
         p.enter(phase);
@@ -88,6 +88,8 @@ test "fine shadows follow the ball until it is time to talk about it" {
 }
 
 pub const powers_per_round = 6;
+/// Strokes over par at which a hole is picked up.
+const pickup = 4;
 const fovy = 50;
 const lens_near = 0.9;
 
@@ -131,7 +133,6 @@ test "divots can only spread into space the ball has cleared" {
 pub const Play = struct {
     g: *const ground.Ground,
     who: *golfer.Golfer,
-    look: figure.Look,
     powers: *u8,
     wind: m.Vec3,
     rng: m.Rng,
@@ -181,14 +182,13 @@ pub const Play = struct {
     const settle_time = 1.7;
     const cheer_time = 4.2;
 
-    pub fn init(g: *const ground.Ground, who: *golfer.Golfer, look: figure.Look, powers: *u8, seed: u64) Play {
+    pub fn init(g: *const ground.Ground, who: *golfer.Golfer, powers: *u8, seed: u64) Play {
         var rng = m.Rng.init(seed);
         const blow = m.heading(rng.range(0, std.math.tau));
         const tee = g.tee();
         var p = Play{
             .g = g,
             .who = who,
-            .look = look,
             .powers = powers,
             .wind = m.scale(blow, @round(g.layout.wind * rng.range(0.4, 1.3))),
             .rng = rng,
@@ -588,7 +588,7 @@ pub const Play = struct {
     }
 
     pub fn limit(p: *const Play) u32 {
-        return @as(u32, p.g.layout.par) + @as(u32, @intCast(@min(4, p.practice_at orelse 4)));
+        return @as(u32, p.g.layout.par) + @as(u32, @intCast(@min(pickup, p.practice_at orelse pickup)));
     }
 
     fn doneForToday(p: *const Play) bool {
@@ -961,9 +961,8 @@ pub const Play = struct {
             ui.rect(0, 520, ui.wide, 116, ui.fade(ui.ink, 0.72 * a));
             ui.rect(0, 520, ui.wide, 4, ui.fade(ui.gold, a));
             const layout = p.g.layout;
-            const yards = m.distXZ(p.g.tee(), p.g.pin());
             ui.text(.title, layout.name, cx, 558, 44, ui.fade(ui.cream, a), .center);
-            if (layout.par > 0) ui.text(.body, ui.print(&buf, "Par {d}   {d:.0} yards", .{ layout.par, yards }), cx, 604, 24, ui.fade(ui.cream, a), .center);
+            if (layout.par > 0) ui.text(.body, ui.print(&buf, "Par {d}   {d:.0} yards", .{ layout.par, layout.yards() }), cx, 604, 24, ui.fade(ui.cream, a), .center);
             return;
         }
         if (p.phase == .over) return;
@@ -1192,7 +1191,7 @@ test "Odette keeps out of the way: on dry turf, off the line and clear of the go
     var who = golfer.Golfer{};
     var powers: u8 = powers_per_round;
     var rapport = banter.Rapport{};
-    var p = Play.init(&g, &who, .greenhorn, &powers, 0);
+    var p = Play.init(&g, &who, &powers, 0);
     p.join(&rapport);
     var z: f32 = 4;
     while (z > -370) : (z -= 3) {
@@ -1216,7 +1215,7 @@ test "she stands nearer the better she knows you" {
     var last: f32 = 1e9;
     for (0..banter.arc + 1) |chapter| {
         var rapport = banter.Rapport{ .chapter = @intCast(chapter) };
-        var p = Play.init(&g, &who, .greenhorn, &powers, 0);
+        var p = Play.init(&g, &who, &powers, 0);
         p.join(&rapport);
         const gap = m.distXZ(p.beside, p.ball.pos);
         try std.testing.expect(gap < last);
@@ -1234,7 +1233,7 @@ test "requesting quiet keeps the rest of the hole free of interruptions" {
     var who = golfer.Golfer{};
     var powers: u8 = powers_per_round;
     var rapport = banter.Rapport{};
-    var p = Play.init(&g, &who, .greenhorn, &powers, 0);
+    var p = Play.init(&g, &who, &powers, 0);
     p.join(&rapport);
     p.greet();
     for (p.talk.?.script.replies, 0..) |reply, i| {
@@ -1245,7 +1244,7 @@ test "requesting quiet keeps the rest of the hole free of interruptions" {
     try std.testing.expect(rapport.spoke);
     for (std.enums.values(banter.Event)) |e| try std.testing.expect(p.remark(e) == null);
     rapport.finish(0);
-    p = Play.init(&g, &who, .greenhorn, &powers, 0);
+    p = Play.init(&g, &who, &powers, 0);
     p.join(&rapport);
     try std.testing.expect(p.remark(.water) != null);
 }
@@ -1258,7 +1257,7 @@ test "a pickup includes penalties and skips commentary and the score announcemen
     var rapport = banter.Rapport{};
     for ([_]?i32{ null, 2 }) |threshold| {
         for ([_]ball.Fate{ .water, .out, .rest, .holed }) |fate| {
-            var p = Play.init(&g, &who, .greenhorn, &powers, 0);
+            var p = Play.init(&g, &who, &powers, 0);
             p.join(&rapport);
             p.practice_at = threshold;
             p.shot = .{ .club = .w1, .mode = .normal, .yaw = 0, .power = 1, .half = 1 };
@@ -1266,9 +1265,9 @@ test "a pickup includes penalties and skips commentary and the score announcemen
             p.ball.fate = fate;
             p.enter(.settle);
             p.describe();
-            const pickup = fate != .holed or threshold != null;
-            try std.testing.expectEqual(pickup, p.doneForToday());
-            try std.testing.expectEqual(pickup, p.call.len == 0 and p.note.len == 0);
+            const done = fate != .holed or threshold != null;
+            try std.testing.expectEqual(done, p.doneForToday());
+            try std.testing.expectEqual(done, p.call.len == 0 and p.note.len == 0);
             p.react();
             try std.testing.expectEqual(Phase.over, p.phase);
             try std.testing.expectEqual(p.limit(), p.strokes);
@@ -1283,7 +1282,7 @@ test "an incident stops play for a word, then play goes on from the right place"
     var who = golfer.Golfer{};
     var powers: u8 = powers_per_round;
     var rapport = banter.Rapport{};
-    var p = Play.init(&g, &who, .greenhorn, &powers, 0);
+    var p = Play.init(&g, &who, &powers, 0);
     p.join(&rapport);
     const frame = 1.0 / 60.0;
     var yes = Input{};

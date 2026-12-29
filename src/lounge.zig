@@ -287,6 +287,62 @@ pub fn sparks(r: *gfx.Renderer, time: f32) void {
     }
 }
 
+fn copse(b: *Builder, at: m.Vec3, w: f32, h: f32) void {
+    var rng = m.Rng.init(4951);
+    const bottom = at.y - h;
+    const dusk = mix(hex(rose.sky_high), hex(rose.deep), 0.46);
+    for (0..2) |layer| {
+        const z = at.z + 0.045 + f(layer) * 0.012;
+        const c = gfx.lit(mix(dusk, hex(rose.deep), 0.22 + 0.58 * f(layer)), 1);
+        for (0..32) |i| {
+            const t = (f(i) + rng.signed() * 0.34) / 16 - 0.96;
+            if (layer == 1 and (t < -0.63 or (t > -0.36 and t < 0.08) or i % 4 == 0)) continue;
+            const x = at.x + t * w;
+            const height = h * (rng.range(0.41, 0.63) + 0.32 * t * t + 0.22 * f(layer));
+            const span = height * rng.range(0.081, 0.142);
+            const lean = span * rng.signed() * 0.73;
+            for (0..8) |tier| {
+                const u = f(tier) * 0.103;
+                const y = bottom + height * (u + 0.09);
+                const mid = x + lean * u;
+                const r = span * (1.27 - 1.26 * u);
+                const peak = v3(mid + 0.21 * lean, y + height * 0.205, z);
+                for ([_]f32{ -1, 1 }) |s| {
+                    const foot = v3(mid, y - 0.03 * height, z);
+                    const tip = v3(mid + r * s * rng.range(0.71, 1.21), y - rng.range(0.0, 0.085) * height, z);
+                    b.tri(.{ foot, tip, peak }, c);
+                }
+            }
+        }
+    }
+    const front = at.z + 0.065;
+    b.quad(.{ v3(at.x - w, bottom, front), v3(at.x + w, bottom, front), v3(at.x + w, bottom + h * 0.36, front), v3(at.x - w, bottom + h * 0.23, front) }, gfx.selfLit(rose.deep, 1));
+    for (0..12) |i| {
+        const t = f(i) / 6 - 0.91;
+        const z = front + 0.003 + f(i) * 0.004;
+        const root = v3(at.x + t * w, bottom, z);
+        const top = m.add(root, v3(rng.signed() * 0.11, h * (0.24 + 0.28 * t * t + rng.range(0, 0.24)), 0));
+        const bark = gfx.selfLit(rose.bark, 1);
+        b.tri(.{ m.add(root, v3(-0.023, 0, 0)), m.add(root, v3(0.024, 0, 0)), top }, bark);
+        const base = mix(hex(rose.sky_high), rust, rng.range(0.16, 0.90));
+        for ([_]f32{ -1, 1, 0 }) |side| {
+            const p = m.add(top, v3(side * rng.range(0.093, 0.176), -@abs(side) * rng.range(0.065, 0.17), 0.001 - side * 0.0008));
+            const joint = m.mix(root, top, 0.47);
+            b.tri(.{ joint, m.add(joint, v3(side * 0.013, 0, 0)), p }, bark);
+            const r = rng.range(0.093, 0.178);
+            const low = gfx.lit(mix(base, hex(rose.bark), 0.35), 1);
+            const high = gfx.lit(mix(base, hex(rose.sky_low), rng.range(0.15, 0.44)), 1);
+            var last = m.add(p, v3(-r, 0, 0));
+            for (1..13) |j| {
+                const a = f(j) * std.math.tau / 12;
+                const tip = m.add(p, v3(-r * @cos(a), r * (0.45 * @sin(a) + 0.19 * @cos(a) + rng.signed() * 0.105), 0));
+                b.tri(.{ p, last, tip }, if (j >= 3 and j <= 6) high else low);
+                last = tip;
+            }
+        }
+    }
+}
+
 fn landscape(b: *Builder, at: m.Vec3, w: f32, h: f32, scene: enum { window, marsh, hill }) void {
     const sky = if (scene == .marsh) rose.stone else rose.sky_low;
     const far = if (scene == .marsh) rose.water else rose.sky_high;
@@ -296,8 +352,16 @@ fn landscape(b: *Builder, at: m.Vec3, w: f32, h: f32, scene: enum { window, mars
     const y = at.y;
     const z = at.z;
     b.box(at, v3(w, h, 0.002), 0, gfx.selfLit(sky, shade));
-    const sun = v3(x + w * @as(f32, if (scene == .hill) -0.39 else 0.25), y + 0.45 * h, z + 0.005);
-    shaft(b, sun, m.add(sun, v3(0, 0, 0.005)), @min(w, h) * 0.29, gfx.selfLit(rose.orb, shade));
+    if (scene == .window) {
+        for ([_]f32{ 0.36, 0.26, 0.185 }, [_]f32{ 0.19, 0.39, 1 }, 0..) |r, k, i| {
+            const sun = v3(x + w * 0.255, y + 0.127 * h, z + 0.004 + 0.002 * f(i));
+            const c = gfx.lit(mix(hex(sky), hex(rose.orb), k), 1);
+            b.cone(sun, m.add(sun, v3(0, 0, 0.001)), h * r, h * r, 40, c, c);
+        }
+    } else {
+        const sun = v3(x + w * @as(f32, if (scene == .hill) -0.39 else 0.25), y + 0.45 * h, z + 0.005);
+        shaft(b, sun, m.add(sun, v3(0, 0, 0.005)), @min(w, h) * 0.29, gfx.selfLit(rose.orb, shade));
+    }
     for ([_][3]f32{ .{ -0.46, 0.48, 0.46 }, .{ -0.61, 0.34, 0.21 }, .{ 0.66, 0.16, 0.34 }, .{ 0.51, 0.58, 0.25 } }) |band| {
         const p = v3(x + w * band[0], y + h * band[1], z + 0.012);
         b.quad(.{ m.add(p, v3(-w * band[2], 0, 0)), m.add(p, v3(w * band[2], 0, 0)), m.add(p, v3(w * band[2] * 0.69, h * 0.037, 0)), m.add(p, v3(-w * band[2] * 0.16, h * 0.055, 0)) }, gfx.selfLit(rose.orb, shade));
@@ -314,9 +378,10 @@ fn landscape(b: *Builder, at: m.Vec3, w: f32, h: f32, scene: enum { window, mars
             last = p;
         }
     }
+    if (scene == .window) return copse(b, at, w, h);
     const ink = gfx.selfLit(near, shade);
     var rng = m.Rng.init(if (scene == .marsh) 423 else 205);
-    const n: usize = if (scene == .window) 16 else 7;
+    const n = 7;
     for (0..n) |i| {
         const t = 2 * f(i) / f(n - 1) - 1;
         const tx = x + t * w * 0.9;
@@ -333,18 +398,9 @@ fn landscape(b: *Builder, at: m.Vec3, w: f32, h: f32, scene: enum { window, mars
     }
     const front = z + 0.064;
     b.quad(.{ v3(x - w, y - h, front), v3(x + w, y - h, front), v3(x + w, y - h * 0.55, front), v3(x - w, y - h * 0.68, front) }, ink);
-    if (scene == .window) {
-        for (0..14) |i| {
-            const t = f(i) / 6.5 - 1;
-            const crown = v3(x + t * w * 0.855, y - h * (0.79 - 0.31 * t * t + 0.062 * @sin(t * 13)), front + 0.021);
-            const c = gfx.lit(mix(hex(rose.sky_high), rust, rng.range(0.12, 0.82)), 0.8);
-            b.blob(crown, v3(0.239, 0.178, 0.022), 4, 0.32, @intCast(i), c, c);
-        }
-    } else {
-        const pin = v3(x + 0.12 * w, y + 0.19 * h, front + 0.006);
-        shaft(b, pin, m.add(pin, v3(0, -h, 0)), 0.009, gfx.selfLit(rose.paper, 0.55));
-        b.tri(.{ pin, m.add(pin, v3(-0.45 * w, -0.10 * h, 0)), m.add(pin, v3(0, -0.22 * h, 0)) }, gfx.selfLit(rose.paper, 0.8));
-    }
+    const pin = v3(x + 0.12 * w, y + 0.19 * h, front + 0.006);
+    shaft(b, pin, m.add(pin, v3(0, -h, 0)), 0.009, gfx.selfLit(rose.paper, 0.55));
+    b.tri(.{ pin, m.add(pin, v3(-0.45 * w, -0.10 * h, 0)), m.add(pin, v3(0, -0.22 * h, 0)) }, gfx.selfLit(rose.paper, 0.8));
 }
 
 fn pleat(s: f32, t: f32, u: f32) m.Vec3 {

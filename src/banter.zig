@@ -10,7 +10,7 @@ pub const arc = 3;
 pub const Rapport = struct {
     /// Holes that began with you answering her. Silence leaves things as they were.
     chapter: u16 = 0,
-    /// The first thing you said to her on a tee. It sticks.
+    /// Your answer on the first tee. It sticks once you finish that hole.
     opening: ?Tone = null,
     /// Everything you've said since, by how you said it.
     said: std.EnumArray(Tone, u16) = .initFill(0),
@@ -29,7 +29,7 @@ pub const Rapport = struct {
         r.said.getPtr(tone).* +|= 1;
         if (!on_tee) return;
         r.spoke = true;
-        if (r.opening == null) r.opening = tone;
+        if (r.chapter == 0 or r.opening == null) r.opening = tone;
     }
     pub fn finish(r: *Rapport, over_par: i32) void {
         if (r.spoke) r.chapter +|= 1;
@@ -432,6 +432,18 @@ test "you see your page once, at the end of the arc, and it knows how you talk" 
         try std.testing.expectEqualStrings(invitations.get(opening), shown.lines[2]);
         r.heard();
         try std.testing.expect(r.book and r.atClub() == null);
+    };
+}
+
+test "walking off the first hole lets you answer her first question afresh" {
+    for (std.enums.values(Tone)) |abandoned| for (std.enums.values(Tone)) |kept| {
+        var r = Rapport{};
+        r.begin();
+        r.answer(abandoned, true);
+        r.begin();
+        r.answer(kept, true);
+        r.finish(0);
+        try std.testing.expectEqual(@as(?Tone, kept), r.opening);
     };
 }
 

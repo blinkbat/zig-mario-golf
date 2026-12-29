@@ -313,7 +313,7 @@ fn locations(comptime U: type, shader: rl.Shader) std.EnumArray(U, i32) {
     return result;
 }
 
-pub const Unit = enum { ball, tube, taper, cone, block, ring, horn, stub, oak_leaf, hood, neck, coat, bill, feather, shawl, boot, leaf, mantle, sleeve, glove, breast, crown, pennant, wood, iron, putter, strap, satchel, badger, hare, flat_cap, long_ear, greatcoat, pea_coat, cuff };
+pub const Unit = enum { ball, tube, taper, cone, block, ring, horn, stub, oak_leaf, hood, neck, coat, bill, feather, shawl, boot, leaf, mantle, upper_sleeve, sleeve, gaiter, glove, left_glove, right_glove, breast, crown, pennant, wood, iron, putter, strap, satchel, badger, hare, flat_cap, long_ear, greatcoat, pea_coat, cuff };
 
 const shape = struct {
     fn club(b: *Builder, unit: Unit) void {
@@ -540,7 +540,7 @@ pub const Renderer = struct {
             .pennant => shape.pennant(&b),
             .badger, .hare, .flat_cap, .long_ear, .greatcoat, .pea_coat, .cuff => return @import("tailoring.zig").mesh(unit),
             .ring => b.sheet(32, 10, shape.ring, white),
-            .horn, .stub, .hood, .neck, .coat, .bill, .feather, .shawl, .boot, .leaf, .mantle, .sleeve, .glove, .breast, .crown, .strap, .satchel => return @import("tailoring.zig").mesh(unit),
+            .horn, .stub, .hood, .neck, .coat, .bill, .feather, .shawl, .boot, .leaf, .mantle, .upper_sleeve, .sleeve, .gaiter, .glove, .left_glove, .right_glove, .breast, .crown, .strap, .satchel => return @import("tailoring.zig").mesh(unit),
         }
         return b.mesh();
     }

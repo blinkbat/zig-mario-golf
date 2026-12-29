@@ -1,5 +1,6 @@
 const std = @import("std");
 const m = @import("mathx.zig");
+const ball = @import("ball.zig");
 const V = m.Vec3;
 const v = m.v3;
 
@@ -8,6 +9,35 @@ pub const Edges = [spans + 1][2]V;
 const step: f32 = 1.0 / 120.0;
 const lengths = [2]f32{ 0.84, 0.57 };
 const widths = [2]f32{ 0.18, 0.13 };
+
+pub const Pack = struct {
+    axis: [2]V,
+    heads: [4]V,
+
+    fn between(a: Pack, b: Pack, t: f32) Pack {
+        var out: Pack = undefined;
+        for (&out.axis, a.axis, b.axis) |*p, x, y| p.* = m.mix(x, y, t);
+        for (&out.heads, a.heads, b.heads) |*p, x, y| p.* = m.mix(x, y, t);
+        return out;
+    }
+
+    fn deflect(bag: *const Pack, row: *[2]V) void {
+        const top = m.mad(bag.axis[1], m.sub(bag.axis[1], bag.axis[0]), 0.49);
+        if (correction(row.*, .{ bag.axis[0], top }, 0.175)) |shift| {
+            for (row) |*p| p.* = m.add(p.*, shift);
+        }
+        const center = m.mix(row[0], row[1], 0.5);
+        for (bag.heads) |head| {
+            const delta = m.sub(head, center);
+            if (m.dot(delta, delta) > 0.25 * 0.25) continue;
+            const shift = correction(row.*, .{ head, head }, 0.112) orelse continue;
+            for (row) |*p| p.* = m.add(p.*, shift);
+        }
+    }
+};
+
+/// The slow swell shared by the scarf and everything the shaders sway.
+pub const swell = .{ .rate = 0.67, .quicken = 0.085, .drift = 0.22 };
 
 pub const Mount = struct {
     collar: V,
@@ -18,7 +48,7 @@ pub const Mount = struct {
     elbow: V,
     waist: V,
     bottom: f32,
-    bag: ?[2]V,
+    bag: ?Pack,
     hem: [4]f32,
     wake: f32 = 0,
 
@@ -28,9 +58,7 @@ pub const Mount = struct {
         inline for (.{ "collar", "right", "back", "head", "waist", "shoulders", "elbow" }) |name|
             @field(out, name) = m.mix(@field(a, name), @field(b, name), t);
         for (&out.hem, a.hem, b.hem) |*h, x, y| h.* = m.lerp(x, y, t);
-        if (a.bag != null and b.bag != null) for (0..2) |i| {
-            out.bag.?[i] = m.mix(a.bag.?[i], b.bag.?[i], t);
-        };
+        if (a.bag != null and b.bag != null) out.bag = a.bag.?.between(b.bag.?, t);
         return out;
     }
 
@@ -126,7 +154,7 @@ const Strip = struct {
                     const drag = m.scale(relative, (2.9 + 0.46 * flow) * @as(f32, if (tail == 0) 1 else 0.63));
                     const flutter = @sin(wave + @as(f32, @floatFromInt(j)) * 1.35);
                     const lift = flow * u * (3.5 * flutter + 2.2 * @sin(1.7 * wave));
-                    const force = m.mad(drag, m.up3, -10.73 + lift + @min(6, speed) * @as(f32, if (tail == 0) 0.95 else 0.23));
+                    const force = m.mad(drag, m.up3, -ball.gravity + lift + @min(6, speed) * @as(f32, if (tail == 0) 0.95 else 0.23));
                     p.* = m.mad(m.mad(p.*, velocity, step), force, step * step);
                 }
                 prev.* = old;
@@ -148,12 +176,7 @@ const Strip = struct {
             constrain(&pair[0], &pair[1], w, 1, false);
             if (i > 2) {
                 for (pair) |*p| mount.collide(p);
-                if (mount.bag) |bag| {
-                    const top = m.mad(bag[1], m.sub(bag[1], bag[0]), 0.49);
-                    if (correction(pair.*, .{ bag[0], top }, 0.175)) |shift| {
-                        for (pair) |*p| p.* = m.add(p.*, shift);
-                    }
-                }
+                if (mount.bag) |*bag| bag.deflect(pair);
             }
         }
     }
@@ -168,9 +191,8 @@ pub const Fabric = struct {
 
     fn advance(f: *Fabric, mount: Mount, wind: V, time: f32) void {
         const speed = m.len(wind);
-        const phase = time * (0.67 + 0.085 * speed) - m.dot(mount.collar, m.norm(wind)) * 0.22;
-        const yards_per_second_per_mph = 1760.0 / 3600.0;
-        const air = m.scale(wind, yards_per_second_per_mph * (0.90 + 0.44 * @sin(phase) + 0.15 * @sin(2.3 * phase)));
+        const phase = time * (swell.rate + swell.quicken * speed) - m.dot(mount.collar, m.norm(wind)) * swell.drift;
+        const air = m.scale(wind, ball.mph * (0.90 + 0.44 * @sin(phase) + 0.15 * @sin(2.3 * phase)));
         const wake = m.mad(m.scale(mount.back, 3.8), m.up3, 1.45);
         for (&f.tails, 0..) |*s, k| s.advance(mount, k, m.mad(air, wake, mount.wake), time);
         for (0..8) |iteration| {
@@ -296,7 +318,7 @@ test "splitting a frame preserves the simulated drape" {
 test "loose scarf sections clear one another and the bag through stops and changes of direction" {
     const figure = @import("figure.zig");
     const dt = 1.0 / 60.0;
-    for (0..8) |turn| {
+    for ([_]V{ v(5, 0, 2), v(-5.4, 0, 0) }) |wind| for (0..8) |turn| {
         var f = Fabric{};
         var g = figure.Gait{};
         var at = m.zero3;
@@ -313,16 +335,17 @@ test "loose scarf sections clear one another and the bag through stops and chang
             g.travel(distance, 6.2, dt);
             g.time = dt * @as(f32, @floatFromInt(i));
             const mount = figure.rig(figure.Frame.standing(at, m.heading(yaw), 1), .{ .walk = g }).mount();
-            f.update(mount, v(5, 0, 2), g.time, dt);
+            f.update(mount, wind, g.time, dt);
             for (f.tails[0].pos[3..]) |a| for (f.tails[1].pos[3..]) |b| {
                 try std.testing.expect(m.len(gap(a, b)) > 0.020);
             };
             for (f.tails) |tail| for (tail.pos[3..], tail.pos[2..spans]) |row, prev| {
                 const bag = mount.bag.?;
-                try std.testing.expect(m.len(gap(row, bag)) > 0.15);
+                try std.testing.expect(m.len(gap(row, bag.axis)) > 0.15);
+                for (bag.heads) |head| try std.testing.expect(m.len(gap(row, .{ head, head })) > 0.095);
                 try std.testing.expect(m.len(gap(row, .{ mount.head, mount.head })) > 0.30);
                 for (row, prev) |p, q| try std.testing.expect(m.len(m.sub(p, q)) < 0.125);
             };
         }
-    }
+    };
 }

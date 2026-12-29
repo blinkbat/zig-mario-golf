@@ -47,6 +47,10 @@ pub const Golfer = struct {
     pub fn goal(g: *const Golfer) u32 {
         return goalAt(g.level);
     }
+    /// How far along the current level is, from 0 to 1.
+    pub fn climb(g: *const Golfer) f32 {
+        return @as(f32, @floatFromInt(g.xp)) / @as(f32, @floatFromInt(g.goal()));
+    }
     pub fn earn(g: *Golfer, amount: u32) void {
         g.xp +|= amount;
         while (g.xp >= g.goal()) {

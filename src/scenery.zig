@@ -193,13 +193,20 @@ fn facing(b: *Builder, p: [3]m.Vec3, n: [3]m.Vec3, c: rl.Color) void {
 }
 
 /// The bottom of the crown trails off into narrow, torn sprays of leaves.
-fn spray(b: *Builder, left: m.Vec3, right: m.Vec3, base: m.Vec3, a: f32, size: f32, c: rl.Color) void {
+fn spray(b: *Builder, left: m.Vec3, right: m.Vec3, base: m.Vec3, a: f32, size: f32, c: rl.Color, coarse: usize) void {
     const root = m.mix(left, right, 0.5);
     const tilt = 0.41 * @sin(a * 3 + root.y);
     const axis = spun(a, size, (tilt - 0.38) * size);
     const across = spun(a + std.math.pi / 2.0, size * 0.62, size * 0.21);
     const lit = spun(a, 0.76, 0.84 - tilt);
     const dark = spun(a, 0.83, -0.23);
+    if (coarse > 1) {
+        const tip = m.mad(m.mad(root, across, 0.19), axis, 1);
+        facing(b, .{ left, right, tip }, .{ lit, lit, lit }, c);
+        facing(b, .{ base, left, tip }, .{ dark, dark, dark }, c);
+        facing(b, .{ base, tip, right }, .{ dark, dark, dark }, c);
+        return;
+    }
     const torn = [_][2]f32{ .{ -0.91, 0.71 }, .{ -0.51, 0.53 }, .{ -0.22, 0.87 }, .{ 0.19, 1.0 }, .{ 0.29, 0.65 }, .{ 0.82, 0.74 }, .{ 1, 0 } };
     const ridge = m.mad(m.mad(root, axis, 0.34), m.up3, size * 0.19);
     facing(b, .{ left, right, ridge }, .{ lit, lit, lit }, c);
@@ -217,16 +224,15 @@ fn spray(b: *Builder, left: m.Vec3, right: m.Vec3, base: m.Vec3, a: f32, size: f
 fn pad(b: *Builder, stem: m.Vec3, r: f32, tall: f32, rng: *m.Rng, give: f32, c: rl.Color, coarse: usize) void {
     b.role = .leaf;
     b.give = give;
-    const most = 20;
-    const sides = most / coarse;
+    const sides = 20;
     const lobes = 4 + @floor(rng.range(0, 2.9));
     const long = rng.range(0, std.math.tau);
     const h = tall * 1.20;
     const at = m.mad(stem, m.up3, 0.19 * h);
     // Out from the middle, up, and how far the normal leans outward.
     const rings = [_][3]f32{ .{ 0.81, -0.19, 1.7 }, .{ 1.0, 0.13, 1.1 }, .{ 0.86, 0.58, 0.75 }, .{ 0.52, 0.84, 0.4 } };
-    var p: [rings.len][most]m.Vec3 = undefined;
-    var n: [rings.len][most]m.Vec3 = undefined;
+    var p: [rings.len][sides]m.Vec3 = undefined;
+    var n: [rings.len][sides]m.Vec3 = undefined;
     for (0..sides) |i| {
         const a = std.math.tau * @as(f32, @floatFromInt(i)) / @as(f32, @floatFromInt(sides));
         const puff = @abs(@sin(a * lobes / 2 + long));
@@ -250,10 +256,10 @@ fn pad(b: *Builder, stem: m.Vec3, r: f32, tall: f32, rng: *m.Rng, give: f32, c: 
         }
         facing(b, .{ p[last][j], p[last][i], top }, .{ n[last][j], n[last][i], m.up3 }, c);
         underside(b, stem, p[0][i], p[0][j], inner);
-        if (coarse == 1 and i % 3 != 0) {
-            const a = std.math.tau * @as(f32, @floatFromInt(i)) / most;
+        if (i % 3 != 0) {
+            const a = std.math.tau * @as(f32, @floatFromInt(i)) / sides;
             const row: usize = if (i % 4 == 0) 2 else 1;
-            spray(b, p[row][i], p[row][j], p[row - 1][i], a + 0.18, r * (0.22 + 0.08 * @cos(3 * a + long)), if (i % 2 == 0) inner else c);
+            spray(b, p[row][i], p[row][j], p[row - 1][i], a + 0.18, r * (0.22 + 0.08 * @cos(3 * a + long)), if (i % 2 == 0) inner else c, coarse);
         }
     }
 }
@@ -294,9 +300,9 @@ fn skirt(b: *Builder, at: m.Vec3, r: f32, h: f32, rng: *m.Rng, give: f32, coarse
         facing(b, .{ rim[j], fold[i], fold[j] }, .{ n[j], n[i], n[j] }, dye);
         facing(b, .{ fold[j], fold[i], top }, .{ n[j], n[i], half }, dye);
         underside(b, at, rim[i], rim[j], tone(0.71));
-        if (coarse == 1 and point == 0) {
-            const a = std.math.tau * @as(f32, @floatFromInt(i)) / most + tilt;
-            spray(b, fold[i], fold[j], rim[j], a + 0.32, r * 0.36, tone(0.89));
+        if (point == 0) {
+            const a = std.math.tau * @as(f32, @floatFromInt(i)) / @as(f32, @floatFromInt(sides)) + tilt;
+            spray(b, fold[i], fold[j], rim[j], a + 0.32, r * 0.36, tone(0.89), coarse);
         }
     }
 }
@@ -353,6 +359,84 @@ fn fallen(b: *Builder, g: *const ground.Ground, center: m.Vec3, angle: f32, size
     b.oakLeaf(mid, side, along, m.scale(n, size * 0.60), c);
 }
 
+fn frond(b: *Builder, at: m.Vec3, angle: f32, height: f32, c: rl.Color) void {
+    const side = spun(angle + std.math.pi / 2.0, height, 0);
+    const forward = spun(angle, height, 0);
+    const root = m.mad(at, m.up3, -0.048);
+    const n = m.norm(spun(angle, -0.65, 1));
+    const back = gfx.mixColor(c, timber, 0.42);
+    var last = root;
+    var weight: f32 = 0;
+    for (0..4) |i| {
+        const t = @as(f32, @floatFromInt(i + 1)) * 0.25;
+        const next = m.mad(m.mad(root, forward, 0.94 * t * t), m.up3, height * t * (1.95 - 1.22 * t));
+        const give = height * 0.16 * t;
+        for ([_]f32{ -1, 1 }) |s| {
+            const width: f32 = if (i == 0) 0.036 else 0.38 * (1.17 - t);
+            const tip = m.mad(m.mad(next, side, s * width), forward, 0.073);
+            const dye = if (s < 0) c else back;
+            b.vert(last, n, dye, weight);
+            b.vert(tip, n, dye, give);
+            b.vert(next, n, dye, give);
+        }
+        last = next;
+        weight = give;
+    }
+}
+
+fn bracken(b: *Builder, g: *const ground.Ground) void {
+    const palette = g.layout.plate;
+    var rng = m.Rng.init(g.layout.seed + 503);
+    for (g.trees) |t| {
+        if (t.lone or m.noise(t.base.x / 13, t.base.z / 13, g.layout.seed + 35) < -0.12) continue;
+        const dry = gfx.mixColor(hex(palette.leaves[0][0]), hex(palette.leaves[2][0]), rng.unit());
+        const c = gfx.mixColor(hex(palette.deep), dry, rng.range(0.37, 0.79));
+        const turn = rng.range(0, std.math.tau);
+        const radius = ground.Tree.form(t.kind).trunk * t.size;
+        for (0..3) |i| {
+            const a = turn + 0.78 * @as(f32, @floatFromInt(i));
+            const p = m.add(t.base, spun(a, radius + rng.range(0.32, 0.97), 0));
+            if (g.surface(p.x, p.z) != .deep or g.edge(.path, p.x, p.z) < 1.1) continue;
+            const root = g.seat(p.x, p.z);
+            const h = rng.range(0.46, 0.82);
+            for (0..5) |j| {
+                const angle = a + 1.29 * @as(f32, @floatFromInt(j));
+                frond(b, root, angle, h * rng.range(0.66, 1.28), if (j == 1) gfx.mixColor(c, dry, 0.46) else c);
+            }
+        }
+    }
+}
+
+fn afloat(b: *Builder, g: *const ground.Ground, at: m.Vec3, angle: f32, size: f32) void {
+    const inks = g.layout.plate;
+    const water = v3(at.x, g.layout.water_y + 0.008, at.z);
+    const dye = hex(if (@sin(angle) < 0) inks.leaves[2][0] else inks.leaves[0][0]);
+    const side = spun(angle, size, 0);
+    const light = gfx.mixColor(hex(inks.water), hex(inks.paper), 0.47);
+    const previous = b.role;
+    const give = b.give;
+    b.role = .plain;
+    b.give = size * 0.28;
+    b.oakLeaf(water, side, m.cross(m.up3, side), v3(0, size * 0.49, 0), dye);
+    for ([_]f32{ 0, std.math.pi }) |offset| {
+        const radius = size * (1.47 + offset * 0.13);
+        var last = m.add(water, spun(angle + offset, radius, 0));
+        var inner = last;
+        for (1..7) |i| {
+            const t = @as(f32, @floatFromInt(i)) / 6;
+            const a = angle + offset + t * (2.05 - 0.29 * offset);
+            const tip = m.add(water, spun(a, radius, 0));
+            const edge = m.add(water, spun(a, radius - size * 0.105 * @sin(std.math.pi * t), 0));
+            if (i > 1) b.tri(.{ last, inner, tip }, light);
+            if (i < 6) b.tri(.{ inner, edge, tip }, light);
+            inner = edge;
+            last = tip;
+        }
+    }
+    b.role = previous;
+    b.give = give;
+}
+
 fn rushes(b: *Builder, g: *const ground.Ground, center: m.Vec3, rng: *m.Rng) void {
     const inks = g.layout.plate;
     const straw = gfx.mixColor(hex(inks.leaves[2][0]), hex(inks.path), 0.55);
@@ -374,9 +458,16 @@ fn rushes(b: *Builder, g: *const ground.Ground, center: m.Vec3, rng: *m.Rng) voi
         const tip = m.add(base, blade);
         const c = if (i % 3 == 0) straw else reed;
         const n = m.norm(spun(a, 1, 0.43));
-        b.vert(m.sub(base, edge), n, c, 0);
-        b.vert(m.add(base, edge), n, c, 0);
-        b.vert(tip, n, c, h * 0.15);
+        for ([_]f32{ -1, 1 }) |s| {
+            const fold = m.add(base, spun(a, h * (0.32 + 0.19 * s), h * 0.77));
+            const end = if (s > 0) m.add(fold, spun(a, h * 0.35, h * 0.14)) else tip;
+            const bend = m.scale(edge, 0.53);
+            const dye = if (s > 0) reed else c;
+            const stalk = [_]m.Vec3{ m.sub(base, edge), m.add(base, edge), m.add(fold, bend), m.sub(fold, bend) };
+            for ([_]usize{ 0, 1, 2, 0, 2, 3, 3, 2 }) |k|
+                b.vert(stalk[k], n, dye, if (k >= 2) h * 0.11 else 0);
+            b.vert(end, n, dye, h * 0.15);
+        }
         if (i % 4 == 0) {
             const head = m.add(base, spun(a, h * 0.15, h * 1.26));
             const low = m.mix(base, head, 0.76);
@@ -393,7 +484,9 @@ fn rushes(b: *Builder, g: *const ground.Ground, center: m.Vec3, rng: *m.Rng) voi
 }
 
 fn tufts(g: *const ground.Ground) rl.Mesh {
-    var b = Builder{ .role = .grass };
+    var b = Builder{};
+    bracken(&b, g);
+    b.role = .grass;
     var rng = m.Rng.init(g.layout.seed + 500);
     var litter = m.Rng.init(g.layout.seed + 501);
     var reeds = m.Rng.init(g.layout.seed + 502);
@@ -415,6 +508,9 @@ fn tufts(g: *const ground.Ground) rl.Mesh {
             if (@abs(g.edge(.water, px, pz)) < 0.73 and m.noise(px / 5, pz / 5, g.layout.seed + 51) > 0.02)
                 rushes(&b, g, v3(px, 0, pz), &reeds);
             const s = g.surface(px, pz);
+            if (s == .water and roll < 0.19 and g.edge(.water, px, pz) > -3.7 and
+                g.heightAt(px, pz) < g.layout.water_y - 0.42)
+                afloat(&b, g, g.seat(px, pz), turn, tall * 0.126);
             if ((s == .rough or s == .deep or s == .path) and
                 g.edge(.green, px, pz) > 3 and g.edge(.tee, px, pz) > 0.85 and g.edge(.water, px, pz) > 1.5)
             {
@@ -1282,6 +1378,25 @@ fn gable(b: *Builder, at: m.Vec3, hx: f32, h: f32, depth: f32, c: rl.Color, face
     b.quad(.{ l, t, m.add(t, back), m.add(l, back) }, c);
     b.quad(.{ t, r, m.add(r, back), m.add(t, back) }, gfx.mixColor(c, timber, 0.25));
     b.tri(.{ m.add(at, v3(-hx + 0.3, 0, z)), m.add(at, v3(hx - 0.3, 0, z)), m.add(at, v3(0.3, h - 0.2, z)) }, face);
+}
+
+test "broadleaf sprays keep the same anchor, reach and wind at both distances" {
+    for ([_]ground.TreeKind{ .oak, .birch }) |kind| for (1..variants + 1) |seed| {
+        var near = std.AutoHashMap([4]u32, void).init(std.testing.allocator);
+        defer near.deinit();
+        for (1..3) |detail| {
+            var b = Builder{};
+            defer b.deinit();
+            tree(&b, kind, @intCast(seed), detail);
+            for (0..b.count()) |i| {
+                if (b.uv.items[2 * i + 1] != @as(f32, @floatFromInt(@intFromEnum(gfx.Role.leaf)))) continue;
+                const p = b.pos.items[3 * i ..][0..3];
+                const key = [4]f32{ p[0], p[1], p[2], b.uv.items[2 * i] };
+                if (detail == 1) try near.put(@bitCast(key), {}) else try std.testing.expect(near.contains(@bitCast(key)));
+            }
+        }
+        try std.testing.expect(near.count() > 0);
+    };
 }
 
 test "distant trees keep the crown of the near tree with fewer vertices" {
